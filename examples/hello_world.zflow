@@ -1,0 +1,5 @@
+// After `task` keyword goes its name.
+// After `on` keyword goes an event.
+task "Print 'Hello World' each 5 seconds" on interval "5s" {
+    print "Hello World";
+}
