@@ -1,2 +1,3 @@
+.vscode/*.json
 .zig-cache/
 zig-out/
