@@ -97,7 +97,10 @@ pub fn next(self: *Tokenizer) Token {
                     result.tag = .semicolon;
                     self.index += 1;
                 },
-                else => continue :blk .invalid,
+                else => {
+                    self.index += 1;
+                    continue :blk .invalid;
+                },
             }
         },
         .keyword => {
