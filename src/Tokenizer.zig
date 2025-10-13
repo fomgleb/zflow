@@ -1,7 +1,7 @@
 const std = @import("std");
 const Tokenizer = @This();
 
-buffer: []const u8,
+source: []const u8,
 index: usize = 0,
 
 const keywords = std.StaticStringMap(Tag).initComptime(.{
@@ -49,7 +49,7 @@ const TokenizerState = enum {
 };
 
 pub fn init(buffer: []const u8) Tokenizer {
-    return .{ .buffer = buffer };
+    return .{ .source = buffer };
 }
 
 pub fn next(self: *Tokenizer) Token {
@@ -63,14 +63,14 @@ pub fn next(self: *Tokenizer) Token {
 
     state: switch (TokenizerState.start) {
         .start => {
-            if (self.index == self.buffer.len) {
+            if (self.index == self.source.len) {
                 result.loc.start = self.index;
                 self.index += 1;
                 result.tag = .eof;
                 break :state;
             }
 
-            switch (self.buffer[self.index]) {
+            switch (self.source[self.index]) {
                 'a'...'z' => {
                     result.loc.start = self.index;
                     continue :state .keyword;
@@ -104,13 +104,13 @@ pub fn next(self: *Tokenizer) Token {
             }
         },
         .keyword => {
-            switch (self.buffer[self.index]) {
+            switch (self.source[self.index]) {
                 'a'...'z' => {
                     self.index += 1;
                     continue :state .keyword;
                 },
                 else => {
-                    const keyword_name: []const u8 = self.buffer[result.loc.start..self.index];
+                    const keyword_name: []const u8 = self.source[result.loc.start..self.index];
                     const keyword: Tag = keywords.get(keyword_name) orelse continue :state .invalid;
                     result.tag = keyword;
                 },
@@ -118,7 +118,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .slash => {
             self.index += 1;
-            switch (self.buffer[self.index]) {
+            switch (self.source[self.index]) {
                 '/' => continue :state .comment,
                 else => {
                     self.index += 1;
@@ -128,14 +128,14 @@ pub fn next(self: *Tokenizer) Token {
         },
         .comment => {
             self.index += 1;
-            switch (self.buffer[self.index]) {
+            switch (self.source[self.index]) {
                 '\n' => continue :state .start,
                 else => continue :state .comment,
             }
         },
         .string_literal => {
             self.index += 1;
-            switch (self.buffer[self.index]) {
+            switch (self.source[self.index]) {
                 '"' => self.index += 1,
                 '\n' => continue :state .invalid,
                 else => continue :state .string_literal,
