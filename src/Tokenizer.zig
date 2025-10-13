@@ -61,29 +61,29 @@ pub fn next(self: *Tokenizer) Token {
         },
     };
 
-    blk: switch (TokenizerState.start) {
+    state: switch (TokenizerState.start) {
         .start => {
             if (self.index == self.buffer.len) {
                 result.loc.start = self.index;
                 self.index += 1;
                 result.tag = .eof;
-                break :blk;
+                break :state;
             }
 
             switch (self.buffer[self.index]) {
                 'a'...'z' => {
                     result.loc.start = self.index;
-                    continue :blk .keyword;
+                    continue :state .keyword;
                 },
-                '/' => continue :blk .slash,
+                '/' => continue :state .slash,
                 ' ', '\n' => {
                     self.index += 1;
                     result.loc.start = self.index;
-                    continue :blk .start;
+                    continue :state .start;
                 },
                 '"' => {
                     result.tag = .string_literal;
-                    continue :blk .string_literal;
+                    continue :state .string_literal;
                 },
                 '{' => {
                     result.tag = .open_brace;
@@ -99,7 +99,7 @@ pub fn next(self: *Tokenizer) Token {
                 },
                 else => {
                     self.index += 1;
-                    continue :blk .invalid;
+                    continue :state .invalid;
                 },
             }
         },
@@ -107,11 +107,11 @@ pub fn next(self: *Tokenizer) Token {
             switch (self.buffer[self.index]) {
                 'a'...'z' => {
                     self.index += 1;
-                    continue :blk .keyword;
+                    continue :state .keyword;
                 },
                 else => {
                     const keyword_name: []const u8 = self.buffer[result.loc.start..self.index];
-                    const keyword: Tag = keywords.get(keyword_name) orelse continue :blk .invalid;
+                    const keyword: Tag = keywords.get(keyword_name) orelse continue :state .invalid;
                     result.tag = keyword;
                 },
             }
@@ -119,26 +119,26 @@ pub fn next(self: *Tokenizer) Token {
         .slash => {
             self.index += 1;
             switch (self.buffer[self.index]) {
-                '/' => continue :blk .comment,
+                '/' => continue :state .comment,
                 else => {
                     self.index += 1;
-                    continue :blk .invalid;
+                    continue :state .invalid;
                 },
             }
         },
         .comment => {
             self.index += 1;
             switch (self.buffer[self.index]) {
-                '\n' => continue :blk .start,
-                else => continue :blk .comment,
+                '\n' => continue :state .start,
+                else => continue :state .comment,
             }
         },
         .string_literal => {
             self.index += 1;
             switch (self.buffer[self.index]) {
                 '"' => self.index += 1,
-                '\n' => continue :blk .invalid,
-                else => continue :blk .string_literal,
+                '\n' => continue :state .invalid,
+                else => continue :state .string_literal,
             }
         },
         .invalid => {
