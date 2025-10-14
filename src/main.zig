@@ -10,10 +10,16 @@ pub fn main() !void {
     const allocator: std.mem.Allocator = da_state.allocator();
 
     var arg_iterator: std.process.ArgIterator = std.process.args();
+    if (arg_iterator.inner.count > 2) {
+        // TODO: Use stdout
+        log.err("Usage: zflow [script]", .{});
+        return;
+    }
     _ = arg_iterator.skip(); // Skip the first argument because it's program name.
     const file_path: []const u8 = arg_iterator.next() orelse {
-        log.err("Path to zflow script is not provided", .{});
-        return; // TODO: Should an error be returned from here?
+        // TODO: Implement
+        log.err("Interactive mode is not implemented yet", .{});
+        return;
     };
 
     const file_content: [:0]const u8 = blk: {

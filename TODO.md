@@ -1,4 +1,6 @@
 # TODO
+- Use stdout for "Usage" messages
+- Implement interactive mode
 - Implement `interval` event and parse time span parameter
 - Task body only can have `print` keywords in it for now
 - Parse and register tasks
