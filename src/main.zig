@@ -16,11 +16,15 @@ pub fn main() !void {
         return; // TODO: Should an error be returned from here?
     };
 
-    const file_content = blk: {
+    const file_content: [:0]const u8 = blk: {
         const file: std.fs.File = try std.fs.cwd().openFile(file_path, .{ .mode = .read_only });
         var file_reader_buf: [1024]u8 = undefined;
         var file_reader: std.fs.File.Reader = file.reader(&file_reader_buf);
-        break :blk try file_reader.interface.allocRemaining(allocator, .unlimited);
+
+        var buffer: std.ArrayList(u8) = .empty;
+        defer buffer.deinit(allocator);
+        try file_reader.interface.appendRemaining(allocator, &buffer, .unlimited);
+        break :blk try buffer.toOwnedSliceSentinel(allocator, 0);
     };
     defer allocator.free(file_content);
 
