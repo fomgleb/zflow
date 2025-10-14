@@ -21,8 +21,9 @@ pub const Tag = enum {
     open_brace,
     close_brace,
     semicolon,
-    eof,
+    identifier,
     invalid,
+    eof,
 };
 
 pub const Token = struct {
@@ -41,7 +42,7 @@ pub const Token = struct {
 
 const TokenizerState = enum {
     start,
-    keyword,
+    identifier,
     slash,
     comment,
     string_literal,
@@ -60,14 +61,12 @@ pub fn next(self: *Tokenizer) Token {
             result.loc.start = self.index;
 
             switch (self.source[self.index]) {
-                'a'...'z' => {
-                    result.loc.start = self.index;
-                    continue :state .keyword;
+                'a'...'z', 'A'...'Z', '_' => {
+                    continue :state .identifier;
                 },
                 '/' => continue :state .slash,
                 ' ', '\n', '\r', '\t' => {
                     self.index += 1;
-                    result.loc.start = self.index;
                     continue :state .start;
                 },
                 '"' => {
@@ -96,16 +95,18 @@ pub fn next(self: *Tokenizer) Token {
                 },
             }
         },
-        .keyword => {
+        .identifier => {
             switch (self.source[self.index]) {
-                'a'...'z' => {
+                'a'...'z', 'A'...'Z', '0'...'9', '_' => {
                     self.index += 1;
-                    continue :state .keyword;
+                    continue :state .identifier;
                 },
                 else => {
                     const keyword_name: []const u8 = self.source[result.loc.start..self.index];
-                    const keyword: Tag = keywords.get(keyword_name) orelse continue :state .invalid;
-                    result.tag = keyword;
+                    if (keywords.get(keyword_name)) |keyword|
+                        result.tag = keyword
+                    else
+                        result.tag = .identifier;
                 },
             }
         },
