@@ -4,49 +4,72 @@ const Tokenizer = @This();
 source: [:0]const u8,
 index: usize = 0,
 
-const keywords = std.StaticStringMap(Tag).initComptime(.{
+const keywords = std.StaticStringMap(Token.Tag).initComptime(.{
     .{ "task", .keyword_task },
     .{ "on", .keyword_on },
     .{ "interval", .keyword_interval },
     .{ "print", .keyword_print },
 });
 
-pub const Tag = enum {
-    keyword_task,
-    keyword_on,
-    keyword_interval,
-    keyword_print,
-
-    string_literal,
-    open_brace,
-    close_brace,
-    semicolon,
+const State = enum {
+    start,
     identifier,
+    slash,
+    comment,
+    string_literal,
+    integer_literal,
+    float_literal,
+    bang,
+    equal,
+    less,
+    greater,
     invalid,
-    eof,
 };
 
 pub const Token = struct {
     tag: Tag,
     loc: Loc,
 
+    const Tag = enum {
+        left_paren,
+        right_paren,
+        open_brace,
+        close_brace,
+        comma,
+        dot,
+        minus,
+        plus,
+        semicolon,
+        star,
+        bang,
+        bang_equal,
+        equal,
+        equal_equal,
+        less,
+        less_equal,
+        greater,
+        greater_equal,
+        slash,
+
+        // Literals.
+        identifier,
+        string_literal,
+        number_literal,
+
+        // Keywords.
+        keyword_task,
+        keyword_on,
+        keyword_interval,
+        keyword_print,
+
+        invalid,
+        eof,
+    };
+
     const Loc = struct {
         start: usize,
         end: usize,
-
-        pub fn init(start: usize, end: usize) Loc {
-            return .{ .start = start, .end = end };
-        }
     };
-};
-
-const TokenizerState = enum {
-    start,
-    identifier,
-    slash,
-    comment,
-    string_literal,
-    invalid,
 };
 
 pub fn init(source: [:0]const u8) Tokenizer {
@@ -56,22 +79,18 @@ pub fn init(source: [:0]const u8) Tokenizer {
 pub fn next(self: *Tokenizer) Token {
     var result: Token = undefined;
 
-    state: switch (TokenizerState.start) {
+    state: switch (State.start) {
         .start => {
             result.loc.start = self.index;
 
             switch (self.source[self.index]) {
-                'a'...'z', 'A'...'Z', '_' => {
-                    continue :state .identifier;
-                },
-                '/' => continue :state .slash,
-                ' ', '\n', '\r', '\t' => {
+                '(' => {
+                    result.tag = .left_paren;
                     self.index += 1;
-                    continue :state .start;
                 },
-                '"' => {
-                    result.tag = .string_literal;
-                    continue :state .string_literal;
+                ')' => {
+                    result.tag = .right_paren;
+                    self.index += 1;
                 },
                 '{' => {
                     result.tag = .open_brace;
@@ -81,18 +100,47 @@ pub fn next(self: *Tokenizer) Token {
                     result.tag = .close_brace;
                     self.index += 1;
                 },
+                ',' => {
+                    result.tag = .comma;
+                    self.index += 1;
+                },
+                '.' => {
+                    result.tag = .dot;
+                    self.index += 1;
+                },
+                '-' => {
+                    result.tag = .minus;
+                    self.index += 1;
+                },
+                '+' => {
+                    result.tag = .plus;
+                    self.index += 1;
+                },
                 ';' => {
                     result.tag = .semicolon;
                     self.index += 1;
+                },
+                '*' => {
+                    result.tag = .star;
+                    self.index += 1;
+                },
+                '!' => continue :state .bang,
+                '=' => continue :state .equal,
+                '<' => continue :state .less,
+                '>' => continue :state .greater,
+                '/' => continue :state .slash,
+                'a'...'z', 'A'...'Z', '_' => continue :state .identifier,
+                '"' => continue :state .string_literal,
+                '0'...'9' => continue :state .integer_literal,
+                ' ', '\n', '\r', '\t' => {
+                    self.index += 1;
+                    continue :state .start;
                 },
                 0 => {
                     result.tag = .eof;
                     self.index += 1;
                 },
-                else => {
-                    self.index += 1;
-                    continue :state .invalid;
-                },
+                else => continue :state .invalid,
             }
         },
         .identifier => {
@@ -115,10 +163,7 @@ pub fn next(self: *Tokenizer) Token {
             switch (self.source[self.index]) {
                 '/' => continue :state .comment,
                 0 => continue :state .start,
-                else => {
-                    self.index += 1;
-                    continue :state .invalid;
-                },
+                else => result.tag = .slash,
             }
         },
         .comment => {
@@ -131,14 +176,77 @@ pub fn next(self: *Tokenizer) Token {
         .string_literal => {
             self.index += 1;
             switch (self.source[self.index]) {
-                '"' => self.index += 1,
-                '\n' => continue :state .invalid,
-                0 => result.tag = .invalid,
+                '"' => {
+                    result.tag = .string_literal;
+                    self.index += 1;
+                },
+                '\n', 0 => continue :state .invalid,
                 else => continue :state .string_literal,
             }
         },
+        .integer_literal => {
+            self.index += 1;
+            switch (self.source[self.index]) {
+                '0'...'9' => continue :state .integer_literal,
+                '.' => continue :state .float_literal,
+                ' ', '\t', '\r', '\n', 0 => result.tag = .number_literal,
+                else => continue :state .invalid,
+            }
+        },
+        .float_literal => {
+            self.index += 1;
+            switch (self.source[self.index]) {
+                '0'...'9' => continue :state .float_literal,
+                ' ', '\t', '\r', '\n', 0 => result.tag = .number_literal,
+                else => continue :state .invalid,
+            }
+        },
+        .bang => {
+            self.index += 1;
+            switch (self.source[self.index]) {
+                '=' => {
+                    result.tag = .bang_equal;
+                    self.index += 1;
+                },
+                else => result.tag = .bang,
+            }
+        },
+        .equal => {
+            self.index += 1;
+            switch (self.source[self.index]) {
+                '=' => {
+                    result.tag = .equal_equal;
+                    self.index += 1;
+                },
+                else => result.tag = .equal,
+            }
+        },
+        .less => {
+            self.index += 1;
+            switch (self.source[self.index]) {
+                '=' => {
+                    result.tag = .less_equal;
+                    self.index += 1;
+                },
+                else => result.tag = .less,
+            }
+        },
+        .greater => {
+            self.index += 1;
+            switch (self.source[self.index]) {
+                '=' => {
+                    result.tag = .greater_equal;
+                    self.index += 1;
+                },
+                else => result.tag = .greater,
+            }
+        },
         .invalid => {
-            result.tag = .invalid;
+            self.index += 1;
+            switch (self.source[self.index]) {
+                ' ', '\t', '\r', '\n' => result.tag = .invalid,
+                else => continue :state .invalid,
+            }
         },
     }
 
