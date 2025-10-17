@@ -54,6 +54,6 @@ pub fn main() !void {
 
     var parser: Parser = .init(allocator, file_content, tokens.items);
     defer parser.deinit();
-    const parsed_expr: Expression = try parser.expression();
+    const parsed_expr: Expression = try parser.parse();
     try print.ast(stdout, file_content, parsed_expr);
 }

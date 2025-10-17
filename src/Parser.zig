@@ -20,27 +20,31 @@ pub fn deinit(self: *Parser) void {
     self.arena_state.deinit();
 }
 
-pub fn expression(self: *Parser) error{OutOfMemory}!Expression {
+pub fn parse(self: *Parser) error{OutOfMemory}!Expression {
+    return self.expression();
+}
+
+fn expression(self: *Parser) error{OutOfMemory}!Expression {
     return self.equality();
 }
 
-pub fn equality(self: *Parser) error{OutOfMemory}!Expression {
+fn equality(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .bang_equal, .equal_equal }, comparison);
 }
 
-pub fn comparison(self: *Parser) error{OutOfMemory}!Expression {
+fn comparison(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .greater, .greater_equal, .less, .less_equal }, term);
 }
 
-pub fn term(self: *Parser) error{OutOfMemory}!Expression {
+fn term(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .minus, .plus }, factor);
 }
 
-pub fn factor(self: *Parser) error{OutOfMemory}!Expression {
+fn factor(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .slash, .star }, unary);
 }
 
-pub fn unary(self: *Parser) error{OutOfMemory}!Expression {
+fn unary(self: *Parser) error{OutOfMemory}!Expression {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
     switch (self.tokens[self.index].tag) {
@@ -60,7 +64,7 @@ pub fn unary(self: *Parser) error{OutOfMemory}!Expression {
     return self.primary();
 }
 
-pub fn primary(self: *Parser) error{OutOfMemory}!Expression {
+fn primary(self: *Parser) error{OutOfMemory}!Expression {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
     switch (self.tokens[self.index].tag) {
