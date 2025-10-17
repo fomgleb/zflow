@@ -26,6 +26,7 @@ const State = enum {
     equal,
     less,
     greater,
+    plus,
     invalid,
 };
 
@@ -42,6 +43,7 @@ pub const Token = struct {
         dot,
         minus,
         plus,
+        plus_plus,
         semicolon,
         star,
         bang,
@@ -118,10 +120,7 @@ pub fn next(self: *Tokenizer) Token {
                     result.tag = .minus;
                     self.index += 1;
                 },
-                '+' => {
-                    result.tag = .plus;
-                    self.index += 1;
-                },
+                '+' => continue :state .plus,
                 ';' => {
                     result.tag = .semicolon;
                     self.index += 1;
@@ -245,6 +244,16 @@ pub fn next(self: *Tokenizer) Token {
                     self.index += 1;
                 },
                 else => result.tag = .greater,
+            }
+        },
+        .plus => {
+            self.index += 1;
+            switch (self.source[self.index]) {
+                '+' => {
+                    result.tag = .plus_plus;
+                    self.index += 1;
+                },
+                else => result.tag = .plus,
             }
         },
         .invalid => {

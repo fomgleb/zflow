@@ -37,7 +37,7 @@ fn comparison(self: *Parser) error{OutOfMemory}!Expression {
 }
 
 fn term(self: *Parser) error{OutOfMemory}!Expression {
-    return self.binary(&.{ .minus, .plus }, factor);
+    return self.binary(&.{ .minus, .plus, .plus_plus }, factor);
 }
 
 fn factor(self: *Parser) error{OutOfMemory}!Expression {
