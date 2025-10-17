@@ -1,6 +1,9 @@
 const std = @import("std");
 const log = std.log;
 const Tokeziner = @import("Tokenizer.zig");
+const Parser = @import("Parser.zig");
+const Expression = @import("Expression.zig").Expression;
+const print = @import("print.zig");
 
 const max_keyword_len = 20;
 
@@ -8,6 +11,10 @@ pub fn main() !void {
     var da_state: std.heap.DebugAllocator(.{}) = .init;
     defer if (da_state.deinit() == .leak) @panic("Memory leak detected");
     const allocator: std.mem.Allocator = da_state.allocator();
+
+    var stdout_buf: [1024]u8 = undefined;
+    var stdout_writer: std.fs.File.Writer = std.fs.File.stdout().writer(&stdout_buf);
+    const stdout: *std.Io.Writer = &stdout_writer.interface;
 
     var arg_iterator: std.process.ArgIterator = std.process.args();
     if (arg_iterator.inner.count > 2) {
@@ -36,14 +43,17 @@ pub fn main() !void {
 
     var tokens: std.ArrayList(Tokeziner.Token) = .empty;
     defer tokens.deinit(allocator);
-
     var tokenizer: Tokeziner = .init(file_content);
     var token: Tokeziner.Token = tokenizer.next();
-    while (token.tag != .eof) : (token = tokenizer.next()) {
+    while (token.tag != .eof) : (token = tokenizer.next())
         try tokens.append(allocator, token);
-    }
 
     for (tokens.items) |t| {
         log.debug("Token: Tag: {}; Value: '{s}'", .{ t.tag, file_content[t.loc.start..t.loc.end] });
     }
+
+    var parser: Parser = .init(allocator, file_content, tokens.items);
+    defer parser.deinit();
+    const parsed_expr: Expression = try parser.expression();
+    try print.ast(stdout, file_content, parsed_expr);
 }

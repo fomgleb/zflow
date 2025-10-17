@@ -1,0 +1,133 @@
+const std = @import("std");
+const Expression = @import("Expression.zig").Expression;
+const Token = @import("Tokenizer.zig").Token;
+const Parser = @This();
+
+source: []const u8,
+tokens: []const Token,
+index: usize = 0,
+arena_state: std.heap.ArenaAllocator,
+
+pub fn init(allocator: std.mem.Allocator, source: []const u8, tokens: []const Token) Parser {
+    return .{
+        .source = source,
+        .tokens = tokens,
+        .arena_state = .init(allocator),
+    };
+}
+
+pub fn deinit(self: *Parser) void {
+    self.arena_state.deinit();
+}
+
+pub fn expression(self: *Parser) error{OutOfMemory}!Expression {
+    return self.equality();
+}
+
+pub fn equality(self: *Parser) error{OutOfMemory}!Expression {
+    return self.binary(&.{ .bang_equal, .equal_equal }, comparison);
+}
+
+pub fn comparison(self: *Parser) error{OutOfMemory}!Expression {
+    return self.binary(&.{ .greater, .greater_equal, .less, .less_equal }, term);
+}
+
+pub fn term(self: *Parser) error{OutOfMemory}!Expression {
+    return self.binary(&.{ .minus, .plus }, factor);
+}
+
+pub fn factor(self: *Parser) error{OutOfMemory}!Expression {
+    return self.binary(&.{ .slash, .star }, unary);
+}
+
+pub fn unary(self: *Parser) error{OutOfMemory}!Expression {
+    const allocator: std.mem.Allocator = self.arena_state.allocator();
+
+    switch (self.tokens[self.index].tag) {
+        .bang, .minus => {
+            const operator: Token = self.tokens[self.index];
+            self.index += 1;
+
+            const right: Expression = try self.unary();
+            const right_ptr: *Expression = try allocator.create(Expression);
+            right_ptr.* = right;
+
+            return Expression{ .unary = .{ .operator = operator, .right = right_ptr } };
+        },
+        else => {},
+    }
+
+    return self.primary();
+}
+
+pub fn primary(self: *Parser) error{OutOfMemory}!Expression {
+    const allocator: std.mem.Allocator = self.arena_state.allocator();
+
+    switch (self.tokens[self.index].tag) {
+        .false, .true => |b| {
+            self.index += 1;
+            return Expression{ .literal = .{ .bool = b == .true } };
+        },
+        .null => {
+            self.index += 1;
+            return Expression{ .literal = .null };
+        },
+        .number_literal => {
+            const loc: Token.Loc = self.tokens[self.index].loc;
+            self.index += 1;
+            return Expression{ .literal = .{ .number = self.source[loc.start..loc.end] } };
+        },
+        .string_literal => {
+            const loc: Token.Loc = self.tokens[self.index].loc;
+            self.index += 1;
+            return Expression{ .literal = .{ .string = self.source[loc.start..loc.end] } };
+        },
+        .left_paren => {
+            self.index += 1;
+            const expr: Expression = try self.expression();
+            if (self.tokens[self.index].tag != .right_paren)
+                @panic("Expected ')'");
+            self.index += 1;
+            const expr_ptr: *Expression = try allocator.create(Expression);
+            expr_ptr.* = expr;
+            return Expression{ .grouping = .{ .expression = expr_ptr } };
+        },
+        // .eof => {},
+        else => unreachable,
+    }
+}
+
+fn binary(
+    self: *Parser,
+    comptime operators: []const Token.Tag,
+    comptime next_precedence: fn (self: *Parser) error{OutOfMemory}!Expression,
+) error{OutOfMemory}!Expression {
+    var left: Expression = try next_precedence(self);
+
+    const allocator: std.mem.Allocator = self.arena_state.allocator();
+
+    while (self.index < self.tokens.len) {
+        var found_operator: bool = false;
+        inline for (operators) |operator| {
+            if (self.tokens[self.index].tag == operator) {
+                found_operator = true;
+                break;
+            }
+        }
+        if (!found_operator) break;
+
+        const operator: Token = self.tokens[self.index];
+        self.index += 1;
+
+        const right: Expression = try next_precedence(self);
+        const right_ptr: *Expression = try allocator.create(Expression);
+        right_ptr.* = right;
+
+        const left_ptr: *Expression = try allocator.create(Expression);
+        left_ptr.* = left;
+
+        left = Expression{ .binary = .{ .left = left_ptr, .operator = operator, .right = right_ptr } };
+    }
+
+    return left;
+}

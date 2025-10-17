@@ -6,6 +6,7 @@
 - Parse and register tasks
 
 # IN PROGRESS
+- Show parse errors
 
 # DONE
 - Store `start` and `end` indexes alongside token enum

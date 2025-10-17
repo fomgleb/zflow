@@ -9,6 +9,9 @@ const keywords = std.StaticStringMap(Token.Tag).initComptime(.{
     .{ "on", .keyword_on },
     .{ "interval", .keyword_interval },
     .{ "print", .keyword_print },
+    .{ "false", .false },
+    .{ "true", .true },
+    .{ "null", .null },
 });
 
 const State = enum {
@@ -30,7 +33,7 @@ pub const Token = struct {
     tag: Tag,
     loc: Loc,
 
-    const Tag = enum {
+    pub const Tag = enum {
         left_paren,
         right_paren,
         open_brace,
@@ -55,6 +58,9 @@ pub const Token = struct {
         identifier,
         string_literal,
         number_literal,
+        false,
+        true,
+        null,
 
         // Keywords.
         keyword_task,
@@ -66,7 +72,7 @@ pub const Token = struct {
         eof,
     };
 
-    const Loc = struct {
+    pub const Loc = struct {
         start: usize,
         end: usize,
     };
@@ -189,7 +195,7 @@ pub fn next(self: *Tokenizer) Token {
             switch (self.source[self.index]) {
                 '0'...'9' => continue :state .integer_literal,
                 '.' => continue :state .float_literal,
-                ' ', '\t', '\r', '\n', 0 => result.tag = .number_literal,
+                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', 0 => result.tag = .number_literal,
                 else => continue :state .invalid,
             }
         },
