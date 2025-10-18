@@ -20,8 +20,7 @@ pub fn main() !void {
 
     var arg_iterator: std.process.ArgIterator = std.process.args();
     if (arg_iterator.inner.count > 2) {
-        // TODO: Use stdout
-        log.err("Usage: zflow [script]", .{});
+        try stdout.print("Usage: zflow [script]", .{});
         return;
     }
     _ = arg_iterator.skip(); // Skip the first argument because it's program name.
@@ -49,6 +48,23 @@ pub fn main() !void {
     var token: Tokeziner.Token = tokenizer.next();
     while (token.tag != .eof) : (token = tokenizer.next())
         try tokens.append(allocator, token);
+    var invalid_token: bool = tokens.items.len == 0;
+    for (tokens.items) |t| {
+        if (t.tag == .invalid) {
+            const coord_stat: Coord = getCoord(file_content, t.loc.start);
+            // const coord_end: Coord = getCoord(file_content, t.loc.end);
+            try stdout.print("{s}:{}:{}: error: Unexpected token '{s}'\n", .{
+                file_path,
+                coord_stat.row + 1,
+                coord_stat.col,
+                file_content[t.loc.start..t.loc.end],
+            });
+            invalid_token = true;
+        }
+    }
+    try stdout.flush();
+    if (invalid_token)
+        return;
 
     for (tokens.items) |t| {
         log.debug("Token: Tag: {}; Value: '{s}'", .{ t.tag, file_content[t.loc.start..t.loc.end] });
@@ -65,4 +81,32 @@ pub fn main() !void {
     try stdout.print("Evaluated: {f}\n", .{value});
 
     try stdout.flush();
+}
+
+const Coord = struct {
+    row: usize,
+    col: usize,
+};
+
+fn getCoord(src: []const u8, src_idx: usize) Coord {
+    var coord: Coord = .{ .row = 0, .col = 0 };
+    var index: usize = 0;
+    while (index < src.len) {
+        const char: u8 = src[index];
+
+        const unicode_len: u3 = std.unicode.utf8ByteSequenceLength(char) catch unreachable;
+
+        coord.col += 1;
+
+        if (index >= src_idx)
+            break;
+
+        if (char == '\n') {
+            coord.row += 1;
+            coord.col = 0;
+        }
+
+        index += unicode_len;
+    }
+    return coord;
 }
