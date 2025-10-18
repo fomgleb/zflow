@@ -14,6 +14,7 @@ pub fn deinit(self: *Interpreter) void {
     for (self.allocated_strs.items) |str| {
         self.allocator.free(str);
     }
+    self.allocated_strs.deinit(self.allocator);
 }
 
 pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
