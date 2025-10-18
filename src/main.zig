@@ -4,6 +4,8 @@ const Tokeziner = @import("Tokenizer.zig");
 const Parser = @import("Parser.zig");
 const Expression = @import("Expression.zig").Expression;
 const print = @import("print.zig");
+const Interpreter = @import("Interpreter.zig");
+const Any = @import("Any.zig").Any;
 
 const max_keyword_len = 20;
 
@@ -56,4 +58,11 @@ pub fn main() !void {
     defer parser.deinit();
     const parsed_expr: Expression = try parser.parse();
     try print.ast(stdout, file_content, parsed_expr);
+
+    var interpreter: Interpreter = .init(allocator);
+    defer interpreter.deinit();
+    const value: Any = try interpreter.evaluate(parsed_expr);
+    try stdout.print("Evaluated: {}\n", .{value});
+
+    try stdout.flush();
 }
