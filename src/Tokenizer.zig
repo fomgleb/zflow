@@ -194,7 +194,7 @@ pub fn next(self: *Tokenizer) Token {
             switch (self.source[self.index]) {
                 '0'...'9' => continue :state .integer_literal,
                 '.' => continue :state .float_literal,
-                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', 0 => result.tag = .number_literal,
+                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', 0 => result.tag = .number_literal,
                 else => continue :state .invalid,
             }
         },

@@ -8,10 +8,10 @@ pub const Any = union(enum) {
 
     pub fn format(self: Any, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try switch (self) {
-            .number => |n| writer.print("{}", .{n}),
-            .string => |s| writer.print("\"{s}\"", .{s}),
-            .bool => |b| writer.print("{s}", .{if (b) "true" else "false"}),
-            .null => writer.print("null", .{}),
+            .number => |n| writer.print("{}\n", .{n}),
+            .string => |s| writer.print("{s}\n", .{s}),
+            .bool => |b| writer.print("{s}\n", .{if (b) "true" else "false"}),
+            .null => writer.print("null\n", .{}),
         };
     }
 };

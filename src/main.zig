@@ -6,6 +6,7 @@ const Expression = @import("Expression.zig").Expression;
 const print = @import("print.zig");
 const Interpreter = @import("Interpreter.zig");
 const Any = @import("Any.zig").Any;
+const Statement = @import("Statement.zig").Statement;
 
 const max_keyword_len = 20;
 
@@ -72,13 +73,11 @@ pub fn main() !void {
 
     var parser: Parser = .init(allocator, file_content, tokens.items);
     defer parser.deinit();
-    const parsed_expr: Expression = try parser.parse();
-    try print.ast(stdout, file_content, parsed_expr);
+    const statements: []const Statement = try parser.parse();
 
-    var interpreter: Interpreter = .init(allocator);
+    var interpreter: Interpreter = .init(allocator, stdout);
     defer interpreter.deinit();
-    const value: Any = try interpreter.evaluate(parsed_expr);
-    try stdout.print("Evaluated: {f}\n", .{value});
+    try interpreter.interpret(statements);
 
     try stdout.flush();
 }

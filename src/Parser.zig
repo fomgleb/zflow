@@ -1,6 +1,7 @@
 const std = @import("std");
 const Expression = @import("Expression.zig").Expression;
 const Token = @import("Tokenizer.zig").Token;
+const Statement = @import("Statement.zig").Statement;
 const Parser = @This();
 
 source: []const u8,
@@ -20,8 +21,39 @@ pub fn deinit(self: *Parser) void {
     self.arena_state.deinit();
 }
 
-pub fn parse(self: *Parser) error{OutOfMemory}!Expression {
-    return self.expression();
+/// Returns a slice of statements which is freed in Parser.deinit().
+pub fn parse(self: *Parser) error{OutOfMemory}![]const Statement {
+    const allocator: std.mem.Allocator = self.arena_state.allocator();
+    var statements: std.ArrayList(Statement) = .empty;
+    while (self.index != self.tokens.len) {
+        try statements.append(allocator, try self.statement());
+    }
+    return statements.items;
+}
+
+fn statement(self: *Parser) !Statement {
+    switch (self.tokens[self.index].tag) {
+        .keyword_print => return try self.printStatement(),
+        else => return self.expressionStatement(),
+    }
+}
+
+fn printStatement(self: *Parser) !Statement {
+    self.index += 1;
+    const print_input: Expression = try self.expression();
+    if (self.tokens[self.index].tag != .semicolon)
+        @panic("Expected ';' after value");
+    self.index += 1;
+    return .{ .print = print_input };
+}
+
+fn expressionStatement(self: *Parser) !Statement {
+    self.index += 1;
+    const expr: Expression = try self.expression();
+    if (self.tokens[self.index].tag != .semicolon)
+        @panic("Expected ';' after value");
+    self.index += 1;
+    return .{ .expression = expr };
 }
 
 /// Returns this expression: equality.

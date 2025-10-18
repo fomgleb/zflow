@@ -1,13 +1,18 @@
 const std = @import("std");
 const Expression = @import("Expression.zig").Expression;
 const Any = @import("Any.zig").Any;
+const Statement = @import("Statement.zig").Statement;
 const Interpreter = @This();
 
 allocator: std.mem.Allocator,
 allocated_strs: std.ArrayList([]const u8) = .empty,
+stdout: *std.Io.Writer,
 
-pub fn init(allocator: std.mem.Allocator) Interpreter {
-    return .{ .allocator = allocator };
+pub fn init(allocator: std.mem.Allocator, stdout: *std.Io.Writer) Interpreter {
+    return .{
+        .allocator = allocator,
+        .stdout = stdout,
+    };
 }
 
 pub fn deinit(self: *Interpreter) void {
@@ -15,6 +20,18 @@ pub fn deinit(self: *Interpreter) void {
         self.allocator.free(str);
     }
     self.allocated_strs.deinit(self.allocator);
+}
+
+pub fn interpret(self: *Interpreter, statements: []const Statement) !void {
+    for (statements) |statement|
+        try self.execute(statement);
+}
+
+pub fn execute(self: *Interpreter, statement: Statement) !void {
+    switch (statement) {
+        .expression => |e| _ = try self.evaluate(e),
+        .print => |p| try self.stdout.print("{f}", .{try self.evaluate(p)}),
+    }
 }
 
 pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
