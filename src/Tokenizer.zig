@@ -259,7 +259,7 @@ pub fn next(self: *Tokenizer) Token {
         .invalid => {
             self.index += 1;
             switch (self.source[self.index]) {
-                ' ', '\t', '\r', '\n' => result.tag = .invalid,
+                ' ', '\t', '\r', '\n', 0 => result.tag = .invalid,
                 else => continue :state .invalid,
             }
         },
