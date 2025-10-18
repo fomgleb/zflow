@@ -24,26 +24,32 @@ pub fn parse(self: *Parser) error{OutOfMemory}!Expression {
     return self.expression();
 }
 
+/// Returns this expression: equality.
 fn expression(self: *Parser) error{OutOfMemory}!Expression {
     return self.equality();
 }
 
+/// Returns expression: comparison ( ( "!=" | "==" ) comparison )*.
 fn equality(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .bang_equal, .equal_equal }, comparison);
 }
 
+/// Returns expression: term ( ( ">" | ">=" | "<" | "<=" ) term )*.
 fn comparison(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .greater, .greater_equal, .less, .less_equal }, term);
 }
 
+/// Returns expression: factor ( ( "-" | "+" ) factor )*.
 fn term(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .minus, .plus, .plus_plus }, factor);
 }
 
+/// Returns expression: unary ( ( "/" | "*" ) unary )*.
 fn factor(self: *Parser) error{OutOfMemory}!Expression {
     return self.binary(&.{ .slash, .star }, unary);
 }
 
+/// Returns expression: ( "!" | "-" ) unary | primary.
 fn unary(self: *Parser) error{OutOfMemory}!Expression {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
@@ -64,6 +70,7 @@ fn unary(self: *Parser) error{OutOfMemory}!Expression {
     return self.primary();
 }
 
+/// Returns expression: NUMBER | STRING | "true" | "false" | "null" | "(" expression ")".
 fn primary(self: *Parser) error{OutOfMemory}!Expression {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
