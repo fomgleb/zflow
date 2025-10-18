@@ -62,7 +62,7 @@ pub fn main() !void {
     var interpreter: Interpreter = .init(allocator);
     defer interpreter.deinit();
     const value: Any = try interpreter.evaluate(parsed_expr);
-    try stdout.print("Evaluated: {}\n", .{value});
+    try stdout.print("Evaluated: {f}\n", .{value});
 
     try stdout.flush();
 }

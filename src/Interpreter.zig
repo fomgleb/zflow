@@ -47,7 +47,7 @@ pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
         .literal => |l| switch (l) {
             .bool => |b| return .{ .bool = b == true },
             .null => return .{ .null = {} },
-            .string => |s| return .{ .string = s },
+            .string => |s| return .{ .string = s[1 .. s.len - 1] },
             .number => |n| return .{ .number = std.fmt.parseFloat(f64, n) catch unreachable },
         },
         .unary => |u| {
