@@ -11,7 +11,7 @@ const Report = @import("Report.zig");
 
 const max_keyword_len = 20;
 
-pub fn main() !void {
+pub fn main() !u8 {
     var da_state: std.heap.DebugAllocator(.{}) = .init;
     defer if (da_state.deinit() == .leak) @panic("Memory leak detected");
     const allocator: std.mem.Allocator = da_state.allocator();
@@ -29,13 +29,13 @@ pub fn main() !void {
     var arg_iterator: std.process.ArgIterator = std.process.args();
     if (arg_iterator.inner.count > 2) {
         try stdout.print("Usage: zflow [script]", .{});
-        return;
+        return 1;
     }
     _ = arg_iterator.skip(); // Skip the first argument because it's program name.
     const file_path: []const u8 = arg_iterator.next() orelse {
         // TODO: Implement
         log.err("Interactive mode is not implemented yet", .{});
-        return;
+        return 1;
     };
 
     const file_content: [:0]const u8 = blk: {
@@ -55,13 +55,16 @@ pub fn main() !void {
     var tokenizer: Tokeziner = .init(file_content, &report);
     const tokens: []const Tokeziner.Token = try tokenizer.getTokens(allocator);
     defer allocator.free(tokens);
-    if (tokenizer.was_invalid_token) return;
+    if (tokenizer.was_invalid_token) return 1;
 
-    var parser: Parser = .init(allocator, file_content, tokens, stderr);
+    var parser: Parser = .init(allocator, file_content, tokens, &report);
     defer parser.deinit();
     const statements: []const Statement = try parser.parse();
+    if (parser.had_error) return 1;
 
     var interpreter: Interpreter = .init(allocator, stdout);
     defer interpreter.deinit();
     try interpreter.interpret(statements);
+
+    return 0;
 }

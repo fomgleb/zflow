@@ -17,9 +17,9 @@ pub fn unexpectedToken(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
         return error.StderrWriteFailed;
 }
 
-pub fn expressionExpected(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
+pub fn expected(self: *Report, loc: Loc, msg: []const u8) error{StderrWriteFailed}!void {
     self.printLocation(loc) catch return error.StderrWriteFailed;
-    self.stderr.print("parse error: expression expected, found '{s}'\n", .{self.src[loc.start..loc.end]}) catch
+    self.stderr.print("parse error: {s}, found '{s}'\n", .{msg, self.src[loc.start..loc.end]}) catch
         return error.StderrWriteFailed;
 }
 

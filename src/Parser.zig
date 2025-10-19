@@ -2,20 +2,24 @@ const std = @import("std");
 const Expression = @import("Expression.zig").Expression;
 const Token = @import("Tokenizer.zig").Token;
 const Statement = @import("Statement.zig").Statement;
+const Report = @import("Report.zig");
 const Parser = @This();
 
 source: []const u8,
 tokens: []const Token,
 index: usize = 0,
 arena_state: std.heap.ArenaAllocator,
-stderr: *std.Io.Writer,
+report: *Report,
+had_error: bool = false,
 
-pub fn init(allocator: std.mem.Allocator, source: []const u8, tokens: []const Token, stderr: *std.Io.Writer) Parser {
+const Error = error{ ParseError, StderrWriteFailed, OutOfMemory };
+
+pub fn init(allocator: std.mem.Allocator, source: []const u8, tokens: []const Token, report: *Report) Parser {
     return .{
         .source = source,
         .tokens = tokens,
         .arena_state = .init(allocator),
-        .stderr = stderr,
+        .report = report,
     };
 }
 
@@ -24,17 +28,30 @@ pub fn deinit(self: *Parser) void {
 }
 
 /// Returns a slice of statements which is freed in Parser.deinit().
-pub fn parse(self: *Parser) error{OutOfMemory}![]const Statement {
+pub fn parse(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const Statement {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
     var statements: std.ArrayList(Statement) = .empty;
     while (self.index != self.tokens.len) {
-        try statements.append(allocator, try self.declaration());
+        const stmt: Statement = self.declaration() catch |err| switch (err) {
+            error.ParseError => {
+                self.index += 1;
+                while (self.index < self.tokens.len) : (self.index += 1)
+                    if (self.tokens[self.index].tag == .semicolon) {
+                        self.index += 1;
+                        break;
+                    };
+                continue;
+            },
+            else => |e| return e,
+        };
+
+        try statements.append(allocator, stmt);
     }
     return statements.items;
 }
 
 /// Returns a statement: variableDeclaration | statement.
-fn declaration(self: *Parser) error{OutOfMemory}!Statement {
+fn declaration(self: *Parser) Error!Statement {
     return try switch (self.tokens[self.index].tag) {
         .keyword_var => self.variableDeclaration(),
         else => self.statement(),
@@ -42,13 +59,13 @@ fn declaration(self: *Parser) error{OutOfMemory}!Statement {
 }
 
 /// Returns a statement: "var" IDENTIFIER ( "=" expression )? ";".
-fn variableDeclaration(self: *Parser) error{OutOfMemory}!Statement {
+fn variableDeclaration(self: *Parser) Error!Statement {
     self.index += 1;
 
     const token: Token = self.tokens[self.index];
     const variable_name: []const u8 = switch (token.tag) {
         .identifier => self.source[token.loc.start..token.loc.end],
-        else => unreachable,
+        else => return self.expected("identifier expected"),
     };
     self.index += 1;
 
@@ -60,7 +77,7 @@ fn variableDeclaration(self: *Parser) error{OutOfMemory}!Statement {
     };
 
     if (self.tokens[self.index].tag != .semicolon)
-        @panic("Expected ';' after variable declaration.");
+        return self.expected("';' expected after variable declaration");
     self.index += 1;
 
     return Statement{ .variable = .{
@@ -70,7 +87,7 @@ fn variableDeclaration(self: *Parser) error{OutOfMemory}!Statement {
 }
 
 /// Returns a statement: expressionStatement | printStatement.
-fn statement(self: *Parser) !Statement {
+fn statement(self: *Parser) Error!Statement {
     switch (self.tokens[self.index].tag) {
         .keyword_print => return try self.printStatement(),
         else => return self.expressionStatement(),
@@ -78,52 +95,51 @@ fn statement(self: *Parser) !Statement {
 }
 
 /// Returns a statement: expression ";".
-fn printStatement(self: *Parser) !Statement {
+fn printStatement(self: *Parser) Error!Statement {
     self.index += 1;
     const print_input: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
-        @panic("Expected ';' after value");
+        return self.expected("';' expected after expression");
     self.index += 1;
     return .{ .print = print_input };
 }
 
 /// Returns a statement: expression ";".
-fn expressionStatement(self: *Parser) !Statement {
-    self.index += 1;
+fn expressionStatement(self: *Parser) Error!Statement {
     const expr: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
-        @panic("Expected ';' after value");
+        return self.expected("';' expected after expression");
     self.index += 1;
     return .{ .expression = expr };
 }
 
 /// Returns this expression: equality.
-fn expression(self: *Parser) error{OutOfMemory}!Expression {
+fn expression(self: *Parser) Error!Expression {
     return self.equality();
 }
 
 /// Returns expression: comparison ( ( "!=" | "==" ) comparison )*.
-fn equality(self: *Parser) error{OutOfMemory}!Expression {
+fn equality(self: *Parser) Error!Expression {
     return self.binary(&.{ .bang_equal, .equal_equal }, comparison);
 }
 
 /// Returns expression: term ( ( ">" | ">=" | "<" | "<=" ) term )*.
-fn comparison(self: *Parser) error{OutOfMemory}!Expression {
+fn comparison(self: *Parser) Error!Expression {
     return self.binary(&.{ .greater, .greater_equal, .less, .less_equal }, term);
 }
 
 /// Returns expression: factor ( ( "-" | "+" ) factor )*.
-fn term(self: *Parser) error{OutOfMemory}!Expression {
+fn term(self: *Parser) Error!Expression {
     return self.binary(&.{ .minus, .plus, .plus_plus }, factor);
 }
 
 /// Returns expression: unary ( ( "/" | "*" ) unary )*.
-fn factor(self: *Parser) error{OutOfMemory}!Expression {
+fn factor(self: *Parser) Error!Expression {
     return self.binary(&.{ .slash, .star }, unary);
 }
 
 /// Returns expression: ( "!" | "-" ) unary | primary.
-fn unary(self: *Parser) error{OutOfMemory}!Expression {
+fn unary(self: *Parser) Error!Expression {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
     switch (self.tokens[self.index].tag) {
@@ -145,7 +161,7 @@ fn unary(self: *Parser) error{OutOfMemory}!Expression {
 
 /// Returns expression:
 /// NUMBER | STRING | "true" | "false" | "null" | "(" expression ")" | IDENTIFIER.
-fn primary(self: *Parser) error{OutOfMemory}!Expression {
+fn primary(self: *Parser) Error!Expression {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
     switch (self.tokens[self.index].tag) {
@@ -171,7 +187,7 @@ fn primary(self: *Parser) error{OutOfMemory}!Expression {
             self.index += 1;
             const expr: Expression = try self.expression();
             if (self.tokens[self.index].tag != .right_paren)
-                @panic("Expected ')'");
+                return self.expected("')' expected after expression");
             self.index += 1;
             const expr_ptr: *Expression = try allocator.create(Expression);
             expr_ptr.* = expr;
@@ -182,15 +198,15 @@ fn primary(self: *Parser) error{OutOfMemory}!Expression {
             self.index += 1;
             return .{ .variable_name = self.source[loc.start..loc.end] };
         },
-        else => unreachable,
+        else => return self.expected("expression expected"),
     }
 }
 
 fn binary(
     self: *Parser,
     comptime operators: []const Token.Tag,
-    comptime next_precedence: fn (self: *Parser) error{OutOfMemory}!Expression,
-) error{OutOfMemory}!Expression {
+    comptime next_precedence: fn (self: *Parser) Error!Expression,
+) Error!Expression {
     var left: Expression = try next_precedence(self);
 
     const allocator: std.mem.Allocator = self.arena_state.allocator();
@@ -219,4 +235,10 @@ fn binary(
     }
 
     return left;
+}
+
+fn expected(self: *Parser, msg: []const u8) error{ ParseError, StderrWriteFailed } {
+    try self.report.expected(self.tokens[self.index].loc, msg);
+    self.had_error = true;
+    return error.ParseError;
 }
