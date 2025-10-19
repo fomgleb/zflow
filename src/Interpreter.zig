@@ -3,18 +3,24 @@ const Expression = @import("Expression.zig").Expression;
 const Any = @import("Any.zig").Any;
 const Statement = @import("Statement.zig").Statement;
 const Environment = @import("Environment.zig");
+const Report = @import("Report.zig");
+const Loc = @import("Tokenizer.zig").Token.Loc;
 const Interpreter = @This();
 
 allocator: std.mem.Allocator,
 allocated_strs: std.ArrayList([]const u8) = .empty,
 stdout: *std.Io.Writer,
 environment: Environment,
+report: *Report,
 
-pub fn init(allocator: std.mem.Allocator, stdout: *std.Io.Writer) Interpreter {
+const Error = error{ RuntimeError, StdoutWriteFailed, StderrWriteFailed, OutOfMemory };
+
+pub fn init(allocator: std.mem.Allocator, stdout: *std.Io.Writer, report: *Report) Interpreter {
     return .{
         .allocator = allocator,
         .stdout = stdout,
         .environment = .init(allocator),
+        .report = report,
     };
 }
 
@@ -26,23 +32,33 @@ pub fn deinit(self: *Interpreter) void {
     self.environment.deinit();
 }
 
-pub fn interpret(self: *Interpreter, statements: []const Statement) !void {
+pub fn interpret(self: *Interpreter, statements: []const Statement) error{
+    StdoutWriteFailed,
+    StderrWriteFailed,
+    OutOfMemory,
+}!void {
     for (statements) |statement|
-        try self.execute(statement);
+        self.execute(statement) catch |err| switch (err) {
+            error.RuntimeError => return,
+            else => |e| return e,
+        };
 }
 
-pub fn execute(self: *Interpreter, statement: Statement) !void {
-    switch (statement) {
+pub fn execute(self: *Interpreter, statement: Statement) Error!void {
+    switch (statement.kind) {
         .expression => |e| _ = try self.evaluate(e),
-        .print => |p| try self.stdout.print("{f}", .{try self.evaluate(p)}),
+        .print => |p| self.stdout.print("{f}", .{try self.evaluate(p)}) catch return error.StdoutWriteFailed,
         .variable => |v| {
             const variable_value: ?Any = if (v.value) |val| try self.evaluate(val) else null;
-            try self.environment.define(v.name, variable_value);
+            self.environment.define(v.name, variable_value) catch |err| switch (err) {
+                error.NameAlreadyDefined => return self.runtimeError(statement.loc, "variable with this name is already declared"),
+                else => |e| return e,
+            };
         },
     }
 }
 
-pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
+pub fn evaluate(self: *Interpreter, expression: Expression) Error!Any {
     switch (expression) {
         .binary => |b| {
             const left: Any = try self.evaluate(b.left.*);
@@ -59,8 +75,8 @@ pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
                 .concat_strings => {
                     const str: []u8 = try self.allocStr(left.string.len + right.string.len);
                     var str_writer: std.Io.Writer = .fixed(str);
-                    try str_writer.writeAll(left.string);
-                    try str_writer.writeAll(right.string);
+                    str_writer.writeAll(left.string) catch unreachable;
+                    str_writer.writeAll(right.string) catch unreachable;
                     return .{ .string = str };
                 },
                 .divide => return .{ .number = left.number / right.number },
@@ -82,7 +98,7 @@ pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
             }
         },
         .variable_name => |n| {
-            return (try self.environment.get(n)) orelse .{ .null = {} };
+            return (self.environment.get(n) catch unreachable) orelse .{ .null = {} };
         },
     }
 }
@@ -121,4 +137,9 @@ fn isEqual(left: Any, right: Any) bool {
             .null => return true,
         },
     }
+}
+
+fn runtimeError(self: *Interpreter, loc: Loc, msg: []const u8) error{ RuntimeError, StderrWriteFailed } {
+    try self.report.runtimeError(loc, msg);
+    return error.RuntimeError;
 }

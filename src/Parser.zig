@@ -60,6 +60,7 @@ fn declaration(self: *Parser) Error!Statement {
 
 /// Returns a statement: "var" IDENTIFIER ( "=" expression )? ";".
 fn variableDeclaration(self: *Parser) Error!Statement {
+    const start_pos: usize = self.tokens[self.index].loc.start;
     self.index += 1;
 
     const token: Token = self.tokens[self.index];
@@ -78,12 +79,16 @@ fn variableDeclaration(self: *Parser) Error!Statement {
 
     if (self.tokens[self.index].tag != .semicolon)
         return self.expected("';' expected after variable declaration");
+    const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
 
-    return Statement{ .variable = .{
-        .name = variable_name,
-        .value = variable_value,
-    } };
+    return .{
+        .loc = .{ .start = start_pos, .end = end_pos },
+        .kind = .{ .variable = .{
+            .name = variable_name,
+            .value = variable_value,
+        } },
+    };
 }
 
 /// Returns a statement: expressionStatement | printStatement.
@@ -97,20 +102,30 @@ fn statement(self: *Parser) Error!Statement {
 /// Returns a statement: expression ";".
 fn printStatement(self: *Parser) Error!Statement {
     self.index += 1;
+    const start_pos: usize = self.tokens[self.index].loc.start;
     const print_input: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
         return self.expected("';' expected after expression");
+    const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
-    return .{ .print = print_input };
+    return .{
+        .loc = .{ .start = start_pos, .end = end_pos },
+        .kind = .{ .print = print_input },
+    };
 }
 
 /// Returns a statement: expression ";".
 fn expressionStatement(self: *Parser) Error!Statement {
+    const start_pos: usize = self.tokens[self.index].loc.start;
     const expr: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
         return self.expected("';' expected after expression");
+    const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
-    return .{ .expression = expr };
+    return .{
+        .loc = .{ .start = start_pos, .end = end_pos },
+        .kind = .{ .expression = expr },
+    };
 }
 
 /// Returns this expression: equality.

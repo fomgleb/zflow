@@ -1,10 +1,14 @@
 const Expression = @import("Expression.zig").Expression;
+const Loc = @import("Tokenizer.zig").Token.Loc;
 
-pub const Statement = union(enum) {
-    expression: Expression,
-    print: Expression,
-    variable: struct {
-        name: []const u8,
-        value: ?Expression,
+pub const Statement = struct {
+    loc: Loc,
+    kind: union(enum) {
+        expression: Expression,
+        print: Expression,
+        variable: struct {
+            name: []const u8,
+            value: ?Expression,
+        },
     },
 };

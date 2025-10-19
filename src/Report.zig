@@ -19,8 +19,18 @@ pub fn unexpectedToken(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
 
 pub fn expected(self: *Report, loc: Loc, msg: []const u8) error{StderrWriteFailed}!void {
     self.printLocation(loc) catch return error.StderrWriteFailed;
-    self.stderr.print("parse error: {s}, found '{s}'\n", .{msg, self.src[loc.start..loc.end]}) catch
+    self.stderr.print("parse error: {s}, found '{s}'\n", .{ msg, self.src[loc.start..loc.end] }) catch
         return error.StderrWriteFailed;
+}
+
+pub fn runtimeError(self: *Report, loc: Loc, msg: []const u8) error{StderrWriteFailed}!void {
+    self.printLocation(loc) catch return error.StderrWriteFailed;
+    self.stderr.print("runtime error: {s}\n", .{msg}) catch
+        return error.StderrWriteFailed;
+    self.stderr.print("{s}\n", .{self.src[loc.start..loc.end]}) catch return error.StderrWriteFailed;
+    for (0..loc.end - loc.start) |_|
+        self.stderr.writeByte('~') catch return error.StderrWriteFailed;
+    self.stderr.writeAll("\n\n") catch return error.StderrWriteFailed;
 }
 
 fn printLocation(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
