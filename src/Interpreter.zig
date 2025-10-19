@@ -44,61 +44,83 @@ pub fn interpret(self: *Interpreter, statements: []const Statement) error{
         };
 }
 
-pub fn execute(self: *Interpreter, statement: Statement) Error!void {
+fn execute(self: *Interpreter, statement: Statement) Error!void {
     switch (statement.kind) {
         .expression => |e| _ = try self.evaluate(e),
-        .print => |p| self.stdout.print("{f}", .{try self.evaluate(p)}) catch return error.StdoutWriteFailed,
+        .print => |p| self.stdout.print("{f}", .{(try self.evaluate(p)).val}) catch return error.StdoutWriteFailed,
         .variable => |v| {
-            const variable_value: ?Any = if (v.value) |val| try self.evaluate(val) else null;
+            const variable_value: ?Any = if (v.value) |val| (try self.evaluate(val)).val else null;
             self.environment.define(v.name, variable_value) catch |err| switch (err) {
-                error.NameAlreadyDefined => return self.runtimeError(statement.loc, "variable with this name is already declared"),
+                error.NameAlreadyDefined => return self.runtimeError(statement.loc, "variable with this name is already defined"),
                 else => |e| return e,
             };
         },
     }
 }
 
-pub fn evaluate(self: *Interpreter, expression: Expression) Error!Any {
-    switch (expression) {
+fn evaluate(self: *Interpreter, expression: Expression) Error!struct { val: Any, loc: Loc } {
+    switch (expression.kind) {
         .binary => |b| {
-            const left: Any = try self.evaluate(b.left.*);
-            const right: Any = try self.evaluate(b.right.*);
+            const left = try self.evaluate(b.left.*);
+            const right = try self.evaluate(b.right.*);
+            const loc: Loc = .{ .start = left.loc.start, .end = right.loc.end };
             switch (b.operator) {
-                .not_equal => return .{ .bool = !isEqual(left, right) },
-                .equal => return .{ .bool = isEqual(left, right) },
-                .greater => return .{ .bool = left.number > right.number },
-                .greater_or_equal => return .{ .bool = left.number >= right.number },
-                .less => return .{ .bool = left.number < right.number },
-                .less_or_equal => return .{ .bool = left.number <= right.number },
-                .minus => return .{ .number = left.number - right.number },
-                .plus => return .{ .number = left.number + right.number },
-                .concat_strings => {
-                    const str: []u8 = try self.allocStr(left.string.len + right.string.len);
-                    var str_writer: std.Io.Writer = .fixed(str);
-                    str_writer.writeAll(left.string) catch unreachable;
-                    str_writer.writeAll(right.string) catch unreachable;
-                    return .{ .string = str };
+                .not_equal => return .{ .val = .{ .bool = !(try self.isEqual(left.val, right.val, loc)) }, .loc = loc },
+                .equal => return .{ .val = .{ .bool = try self.isEqual(left.val, right.val, loc) }, .loc = loc },
+                .greater, .greater_or_equal, .less, .less_or_equal, .minus, .plus, .divide, .multiply => |op| {
+                    const l: f64 = if (left.val == .number) left.val.number else return self.runtimeError(loc, "operands must be numbers");
+                    const r: f64 = if (right.val == .number) right.val.number else return self.runtimeError(loc, "operands must be numbers");
+                    return switch (op) {
+                        .greater => .{ .val = .{ .bool = l > r }, .loc = loc },
+                        .greater_or_equal => .{ .val = .{ .bool = l >= r }, .loc = loc },
+                        .less => .{ .val = .{ .bool = l < r }, .loc = loc },
+                        .less_or_equal => .{ .val = .{ .bool = l <= r }, .loc = loc },
+                        .minus => .{ .val = .{ .number = l - r }, .loc = loc },
+                        .plus => .{ .val = .{ .number = l + r }, .loc = loc },
+                        .divide => .{ .val = .{ .number = l / r }, .loc = loc },
+                        .multiply => .{ .val = .{ .number = l * r }, .loc = loc },
+                        else => unreachable,
+                    };
                 },
-                .divide => return .{ .number = left.number / right.number },
-                .multiply => return .{ .number = left.number * right.number },
+                .concat_strings => {
+                    const l: []const u8 = if (left.val == .string) left.val.string else return self.runtimeError(loc, "operands must be strings");
+                    const r: []const u8 = if (right.val == .string) right.val.string else return self.runtimeError(loc, "operands must be strings");
+
+                    const str: []u8 = try self.allocStr(l.len + r.len);
+                    var str_writer: std.Io.Writer = .fixed(str);
+                    str_writer.writeAll(l) catch unreachable;
+                    str_writer.writeAll(r) catch unreachable;
+                    return .{ .val = .{ .string = str }, .loc = loc };
+                },
             }
         },
-        .grouping => |g| return self.evaluate(g.expression.*),
-        .literal => |l| switch (l) {
-            .bool => |b| return .{ .bool = b == true },
-            .null => return .{ .null = {} },
-            .string => |s| return .{ .string = s[1 .. s.len - 1] },
-            .number => |n| return .{ .number = std.fmt.parseFloat(f64, n) catch unreachable },
-        },
+        .grouping => |g| return self.evaluate(g.*),
+        .literal => |l| return .{ .val = l, .loc = expression.loc },
         .unary => |u| {
-            const right: Any = try self.evaluate(u.right.*);
+            const right = try self.evaluate(u.right.*);
             switch (u.operator) {
-                .negation => return .{ .number = -right.number },
-                .logical_not => return .{ .bool = !right.bool },
+                .negation => {
+                    const loc: Loc = .{ .start = expression.loc.start, .end = right.loc.end };
+                    return if (right.val == .number)
+                        .{ .val = .{ .number = -right.val.number }, .loc = loc }
+                    else
+                        self.runtimeError(loc, "operand must be number");
+                },
+                .logical_not => {
+                    const loc: Loc = .{ .start = expression.loc.start, .end = right.loc.end };
+                    return if (right.val == .bool)
+                        .{ .val = .{ .bool = !right.val.bool }, .loc = loc }
+                    else
+                        self.runtimeError(loc, "operand must be bool");
+                },
             }
         },
         .variable_name => |n| {
-            return (self.environment.get(n) catch unreachable) orelse .{ .null = {} };
+            const opt_val: ?Any = self.environment.get(n) catch |err| switch (err) {
+                error.NameNotDefined => return self.runtimeError(expression.loc, "variable with this name is not defined"),
+            };
+            const val: Any = opt_val orelse return self.runtimeError(expression.loc, "variable with this name is defined but has no value");
+            return .{ .val = val, .loc = expression.loc };
         },
     }
 }
@@ -109,34 +131,33 @@ fn allocStr(self: *Interpreter, len: usize) ![]u8 {
     return str;
 }
 
-// TODO: Comparing different types should give an error.
-fn isEqual(left: Any, right: Any) bool {
-    switch (left) {
+fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ RuntimeError, StderrWriteFailed }!bool {
+    return switch (left) {
         .number => |l| switch (right) {
-            .number => |r| return l == r,
-            .string => return false,
-            .bool => return false,
-            .null => return false,
+            .number => |r| l == r,
+            .string => self.runtimeError(expr_loc, "can't compare number with string"),
+            .bool => self.runtimeError(expr_loc, "can't compare number with bool"),
+            .null => self.runtimeError(expr_loc, "can't compare number with null"),
         },
         .string => |l| switch (right) {
-            .number => return false,
-            .string => |r| return std.mem.eql(u8, l, r),
-            .bool => return false,
-            .null => return false,
+            .number => self.runtimeError(expr_loc, "can't compare string with number"),
+            .string => |r| std.mem.eql(u8, l, r),
+            .bool => self.runtimeError(expr_loc, "can't compare string with bool"),
+            .null => self.runtimeError(expr_loc, "can't compare string with null"),
         },
         .bool => |l| switch (right) {
-            .number => return false,
-            .string => return false,
-            .bool => |r| return l == r,
-            .null => return false,
+            .number => self.runtimeError(expr_loc, "can't compare bool with number"),
+            .string => self.runtimeError(expr_loc, "can't compare bool with string"),
+            .bool => |r| l == r,
+            .null => self.runtimeError(expr_loc, "can't compare bool with null"),
         },
         .null => switch (right) {
-            .number => return false,
-            .string => return false,
-            .bool => return false,
-            .null => return true,
+            .number => self.runtimeError(expr_loc, "can't compare null with number"),
+            .string => self.runtimeError(expr_loc, "can't compare null with string"),
+            .bool => self.runtimeError(expr_loc, "can't compare null with bool"),
+            .null => true,
         },
-    }
+    };
 }
 
 fn runtimeError(self: *Interpreter, loc: Loc, msg: []const u8) error{ RuntimeError, StderrWriteFailed } {

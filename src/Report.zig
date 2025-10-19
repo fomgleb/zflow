@@ -25,9 +25,12 @@ pub fn expected(self: *Report, loc: Loc, msg: []const u8) error{StderrWriteFaile
 
 pub fn runtimeError(self: *Report, loc: Loc, msg: []const u8) error{StderrWriteFailed}!void {
     self.printLocation(loc) catch return error.StderrWriteFailed;
-    self.stderr.print("runtime error: {s}\n", .{msg}) catch
-        return error.StderrWriteFailed;
-    self.stderr.print("{s}\n", .{self.src[loc.start..loc.end]}) catch return error.StderrWriteFailed;
+    self.stderr.print("runtime error: {s}\n", .{msg}) catch return error.StderrWriteFailed;
+    const line_start: usize = self.findLineStart(loc.start);
+    const line_end: usize = self.findLineEnd(loc.end);
+    self.stderr.print("{s}\n", .{self.src[line_start..line_end]}) catch return error.StderrWriteFailed;
+    for (0..loc.start - line_start) |_|
+        self.stderr.writeByte(' ') catch return error.StderrWriteFailed;
     for (0..loc.end - loc.start) |_|
         self.stderr.writeByte('~') catch return error.StderrWriteFailed;
     self.stderr.writeAll("\n\n") catch return error.StderrWriteFailed;
@@ -60,4 +63,19 @@ fn getCoord(src: []const u8, src_idx: usize) Coord {
         index += unicode_len;
     }
     return coord;
+}
+
+fn findLineStart(self: Report, src_idx: usize) usize {
+    var idx: isize = @intCast(src_idx);
+    while (idx >= 0) : (idx -= 1)
+        if (self.src[@intCast(idx)] == '\n')
+            return @intCast(idx + 1);
+    return 0;
+}
+
+fn findLineEnd(self: Report, src_idx: usize) usize {
+    for (src_idx..self.src.len) |idx|
+        if (self.src[idx] == '\n')
+            return idx;
+    return self.src.len;
 }

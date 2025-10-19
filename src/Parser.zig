@@ -101,17 +101,14 @@ fn statement(self: *Parser) Error!Statement {
 
 /// Returns a statement: expression ";".
 fn printStatement(self: *Parser) Error!Statement {
-    self.index += 1;
     const start_pos: usize = self.tokens[self.index].loc.start;
+    self.index += 1;
     const print_input: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
         return self.expected("';' expected after expression");
     const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
-    return .{
-        .loc = .{ .start = start_pos, .end = end_pos },
-        .kind = .{ .print = print_input },
-    };
+    return .{ .loc = .{ .start = start_pos, .end = end_pos }, .kind = .{ .print = print_input } };
 }
 
 /// Returns a statement: expression ";".
@@ -159,7 +156,8 @@ fn unary(self: *Parser) Error!Expression {
 
     switch (self.tokens[self.index].tag) {
         .bang, .minus => {
-            const operator: Expression.Unary.Operator = switch (self.tokens[self.index].tag) {
+            const token: Token = self.tokens[self.index];
+            const operator: Expression.Kind.Unary.Operator = switch (token.tag) {
                 .bang => .logical_not,
                 .minus => .negation,
                 else => return self.expected("unknown unary operator"),
@@ -170,7 +168,10 @@ fn unary(self: *Parser) Error!Expression {
             const right_ptr: *Expression = try allocator.create(Expression);
             right_ptr.* = right;
 
-            return Expression{ .unary = .{ .operator = operator, .right = right_ptr } };
+            return .{
+                .loc = token.loc,
+                .kind = .{ .unary = .{ .operator = operator, .right = right_ptr } },
+            };
         },
         else => {},
     }
@@ -185,37 +186,48 @@ fn primary(self: *Parser) Error!Expression {
 
     switch (self.tokens[self.index].tag) {
         .false, .true => |b| {
+            const loc: Token.Loc = self.tokens[self.index].loc;
             self.index += 1;
-            return Expression{ .literal = .{ .bool = b == .true } };
+            return .{ .loc = loc, .kind = .{ .literal = .{ .bool = b == .true } } };
         },
         .null => {
+            const loc: Token.Loc = self.tokens[self.index].loc;
             self.index += 1;
-            return Expression{ .literal = .null };
+            return .{ .loc = loc, .kind = .{ .literal = .null } };
         },
         .number_literal => {
             const loc: Token.Loc = self.tokens[self.index].loc;
             self.index += 1;
-            return Expression{ .literal = .{ .number = self.source[loc.start..loc.end] } };
+            const number: f64 = std.fmt.parseFloat(f64, self.source[loc.start..loc.end]) catch unreachable;
+            return .{ .loc = loc, .kind = .{ .literal = .{ .number = number } } };
         },
         .string_literal => {
             const loc: Token.Loc = self.tokens[self.index].loc;
             self.index += 1;
-            return Expression{ .literal = .{ .string = self.source[loc.start..loc.end] } };
+            return .{ .loc = loc, .kind = .{ .literal = .{ .string = self.source[loc.start + 1 .. loc.end - 1] } } };
         },
         .left_paren => {
+            const start_pos: usize = self.tokens[self.index].loc.start;
             self.index += 1;
             const expr: Expression = try self.expression();
             if (self.tokens[self.index].tag != .right_paren)
                 return self.expected("')' expected after expression");
+            const end_pos: usize = self.tokens[self.index].loc.end;
             self.index += 1;
             const expr_ptr: *Expression = try allocator.create(Expression);
             expr_ptr.* = expr;
-            return Expression{ .grouping = .{ .expression = expr_ptr } };
+            return .{
+                .loc = .{ .start = start_pos, .end = end_pos },
+                .kind = .{ .grouping = expr_ptr },
+            };
         },
         .identifier => {
             const loc: Token.Loc = self.tokens[self.index].loc;
             self.index += 1;
-            return .{ .variable_name = self.source[loc.start..loc.end] };
+            return .{
+                .loc = loc,
+                .kind = .{ .variable_name = self.source[loc.start..loc.end] },
+            };
         },
         else => return self.expected("expression expected"),
     }
@@ -223,15 +235,18 @@ fn primary(self: *Parser) Error!Expression {
 
 fn binary(
     self: *Parser,
-    comptime operators: []const Expression.Binary.Operator,
+    comptime operators: []const Expression.Kind.Binary.Operator,
     comptime next_precedence: fn (self: *Parser) Error!Expression,
 ) Error!Expression {
     var left: Expression = try next_precedence(self);
 
+    const start_pos: usize = left.loc.start;
+    var end_pos: usize = left.loc.end;
+
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
     while (self.index < self.tokens.len) {
-        var operator_opt: ?Expression.Binary.Operator = null;
+        var operator_opt: ?Expression.Kind.Binary.Operator = null;
         inline for (operators) |operator| {
             if (self.tokens[self.index].tag == operator.toTokenTag()) {
                 operator_opt = operator;
@@ -239,7 +254,8 @@ fn binary(
             }
         }
 
-        const operator: Expression.Binary.Operator = if (operator_opt) |o| o else break;
+        const operator: Expression.Kind.Binary.Operator = if (operator_opt) |o| o else break;
+        end_pos = self.tokens[self.index].loc.end;
         self.index += 1;
 
         const right: Expression = try next_precedence(self);
@@ -249,8 +265,12 @@ fn binary(
         const left_ptr: *Expression = try allocator.create(Expression);
         left_ptr.* = left;
 
-        left = Expression{ .binary = .{ .left = left_ptr, .operator = operator, .right = right_ptr } };
+        left = Expression{
+            .loc = undefined,
+            .kind = .{ .binary = .{ .left = left_ptr, .operator = operator, .right = right_ptr } },
+        };
     }
+    left.loc = .{ .start = start_pos, .end = end_pos };
 
     return left;
 }

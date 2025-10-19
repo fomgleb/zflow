@@ -6,9 +6,10 @@
 - Parse and register tasks
 
 # IN PROGRESS
-- Show parse errors
 
 # DONE
+- Show runtime errors
+- Show parse errors
 - Store `start` and `end` indexes alongside token enum
 - Read the whole file into memory instead of chunks
 - Tokenize simple `.flow` file
