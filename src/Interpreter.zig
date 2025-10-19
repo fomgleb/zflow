@@ -47,25 +47,24 @@ pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
         .binary => |b| {
             const left: Any = try self.evaluate(b.left.*);
             const right: Any = try self.evaluate(b.right.*);
-            switch (b.operator.tag) {
+            switch (b.operator) {
+                .not_equal => return .{ .bool = !isEqual(left, right) },
+                .equal => return .{ .bool = isEqual(left, right) },
+                .greater => return .{ .bool = left.number > right.number },
+                .greater_or_equal => return .{ .bool = left.number >= right.number },
+                .less => return .{ .bool = left.number < right.number },
+                .less_or_equal => return .{ .bool = left.number <= right.number },
                 .minus => return .{ .number = left.number - right.number },
-                .slash => return .{ .number = left.number / right.number },
-                .star => return .{ .number = left.number * right.number },
                 .plus => return .{ .number = left.number + right.number },
-                .plus_plus => {
+                .concat_strings => {
                     const str: []u8 = try self.allocStr(left.string.len + right.string.len);
                     var str_writer: std.Io.Writer = .fixed(str);
                     try str_writer.writeAll(left.string);
                     try str_writer.writeAll(right.string);
                     return .{ .string = str };
                 },
-                .greater => return .{ .bool = left.number > right.number },
-                .greater_equal => return .{ .bool = left.number >= right.number },
-                .less => return .{ .bool = left.number < right.number },
-                .less_equal => return .{ .bool = left.number <= right.number },
-                .bang_equal => return .{ .bool = !isEqual(left, right) },
-                .equal_equal => return .{ .bool = isEqual(left, right) },
-                else => unreachable,
+                .divide => return .{ .number = left.number / right.number },
+                .multiply => return .{ .number = left.number * right.number },
             }
         },
         .grouping => |g| return self.evaluate(g.expression.*),

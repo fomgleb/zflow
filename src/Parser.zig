@@ -120,22 +120,22 @@ fn expression(self: *Parser) Error!Expression {
 
 /// Returns expression: comparison ( ( "!=" | "==" ) comparison )*.
 fn equality(self: *Parser) Error!Expression {
-    return self.binary(&.{ .bang_equal, .equal_equal }, comparison);
+    return self.binary(&.{ .not_equal, .equal }, comparison);
 }
 
 /// Returns expression: term ( ( ">" | ">=" | "<" | "<=" ) term )*.
 fn comparison(self: *Parser) Error!Expression {
-    return self.binary(&.{ .greater, .greater_equal, .less, .less_equal }, term);
+    return self.binary(&.{ .greater, .greater_or_equal, .less, .less_or_equal }, term);
 }
 
-/// Returns expression: factor ( ( "-" | "+" ) factor )*.
+/// Returns expression: factor ( ( "-" | "+" | "++" ) factor )*.
 fn term(self: *Parser) Error!Expression {
-    return self.binary(&.{ .minus, .plus, .plus_plus }, factor);
+    return self.binary(&.{ .minus, .plus, .concat_strings }, factor);
 }
 
 /// Returns expression: unary ( ( "/" | "*" ) unary )*.
 fn factor(self: *Parser) Error!Expression {
-    return self.binary(&.{ .slash, .star }, unary);
+    return self.binary(&.{ .divide, .multiply }, unary);
 }
 
 /// Returns expression: ( "!" | "-" ) unary | primary.
@@ -204,7 +204,7 @@ fn primary(self: *Parser) Error!Expression {
 
 fn binary(
     self: *Parser,
-    comptime operators: []const Token.Tag,
+    comptime operators: []const Expression.Binary.Operator,
     comptime next_precedence: fn (self: *Parser) Error!Expression,
 ) Error!Expression {
     var left: Expression = try next_precedence(self);
@@ -212,16 +212,15 @@ fn binary(
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
     while (self.index < self.tokens.len) {
-        var found_operator: bool = false;
+        var operator_opt: ?Expression.Binary.Operator = null;
         inline for (operators) |operator| {
-            if (self.tokens[self.index].tag == operator) {
-                found_operator = true;
+            if (self.tokens[self.index].tag == operator.toTokenTag()) {
+                operator_opt = operator;
                 break;
             }
         }
-        if (!found_operator) break;
 
-        const operator: Token = self.tokens[self.index];
+        const operator: Expression.Binary.Operator = if (operator_opt) |o| o else break;
         self.index += 1;
 
         const right: Expression = try next_precedence(self);
