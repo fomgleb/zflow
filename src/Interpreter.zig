@@ -2,16 +2,19 @@ const std = @import("std");
 const Expression = @import("Expression.zig").Expression;
 const Any = @import("Any.zig").Any;
 const Statement = @import("Statement.zig").Statement;
+const Environment = @import("Environment.zig");
 const Interpreter = @This();
 
 allocator: std.mem.Allocator,
 allocated_strs: std.ArrayList([]const u8) = .empty,
 stdout: *std.Io.Writer,
+environment: Environment,
 
 pub fn init(allocator: std.mem.Allocator, stdout: *std.Io.Writer) Interpreter {
     return .{
         .allocator = allocator,
         .stdout = stdout,
+        .environment = .init(allocator),
     };
 }
 
@@ -20,6 +23,7 @@ pub fn deinit(self: *Interpreter) void {
         self.allocator.free(str);
     }
     self.allocated_strs.deinit(self.allocator);
+    self.environment.deinit();
 }
 
 pub fn interpret(self: *Interpreter, statements: []const Statement) !void {
@@ -31,6 +35,10 @@ pub fn execute(self: *Interpreter, statement: Statement) !void {
     switch (statement) {
         .expression => |e| _ = try self.evaluate(e),
         .print => |p| try self.stdout.print("{f}", .{try self.evaluate(p)}),
+        .variable => |v| {
+            const variable_value: ?Any = if (v.value) |val| try self.evaluate(val) else null;
+            try self.environment.define(v.name, variable_value);
+        },
     }
 }
 
@@ -74,6 +82,9 @@ pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
                 .bang => return .{ .bool = !right.bool },
                 else => unreachable,
             }
+        },
+        .variable_name => |n| {
+            return (try self.environment.get(n)) orelse .{ .null = {} };
         },
     }
 }

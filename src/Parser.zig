@@ -26,11 +26,48 @@ pub fn parse(self: *Parser) error{OutOfMemory}![]const Statement {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
     var statements: std.ArrayList(Statement) = .empty;
     while (self.index != self.tokens.len) {
-        try statements.append(allocator, try self.statement());
+        try statements.append(allocator, try self.declaration());
     }
     return statements.items;
 }
 
+/// Returns a statement: variableDeclaration | statement.
+fn declaration(self: *Parser) error{OutOfMemory}!Statement {
+    return try switch (self.tokens[self.index].tag) {
+        .keyword_var => self.variableDeclaration(),
+        else => self.statement(),
+    };
+}
+
+/// Returns a statement: "var" IDENTIFIER ( "=" expression )? ";".
+fn variableDeclaration(self: *Parser) error{OutOfMemory}!Statement {
+    self.index += 1;
+
+    const token: Token = self.tokens[self.index];
+    const variable_name: []const u8 = switch (token.tag) {
+        .identifier => self.source[token.loc.start..token.loc.end],
+        else => unreachable,
+    };
+    self.index += 1;
+
+    const variable_value: ?Expression = blk: {
+        if (self.tokens[self.index].tag == .equal) {
+            self.index += 1;
+            break :blk try self.expression();
+        } else break :blk null;
+    };
+
+    if (self.tokens[self.index].tag != .semicolon)
+        @panic("Expected ';' after variable declaration.");
+    self.index += 1;
+
+    return Statement{ .variable = .{
+        .name = variable_name,
+        .value = variable_value,
+    } };
+}
+
+/// Returns a statement: expressionStatement | printStatement.
 fn statement(self: *Parser) !Statement {
     switch (self.tokens[self.index].tag) {
         .keyword_print => return try self.printStatement(),
@@ -38,6 +75,7 @@ fn statement(self: *Parser) !Statement {
     }
 }
 
+/// Returns a statement: expression ";".
 fn printStatement(self: *Parser) !Statement {
     self.index += 1;
     const print_input: Expression = try self.expression();
@@ -47,6 +85,7 @@ fn printStatement(self: *Parser) !Statement {
     return .{ .print = print_input };
 }
 
+/// Returns a statement: expression ";".
 fn expressionStatement(self: *Parser) !Statement {
     self.index += 1;
     const expr: Expression = try self.expression();
@@ -102,7 +141,8 @@ fn unary(self: *Parser) error{OutOfMemory}!Expression {
     return self.primary();
 }
 
-/// Returns expression: NUMBER | STRING | "true" | "false" | "null" | "(" expression ")".
+/// Returns expression:
+/// NUMBER | STRING | "true" | "false" | "null" | "(" expression ")" | IDENTIFIER.
 fn primary(self: *Parser) error{OutOfMemory}!Expression {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
 
@@ -135,7 +175,11 @@ fn primary(self: *Parser) error{OutOfMemory}!Expression {
             expr_ptr.* = expr;
             return Expression{ .grouping = .{ .expression = expr_ptr } };
         },
-        // .eof => {},
+        .identifier => {
+            const loc: Token.Loc = self.tokens[self.index].loc;
+            self.index += 1;
+            return .{ .variable_name = self.source[loc.start..loc.end] };
+        },
         else => unreachable,
     }
 }

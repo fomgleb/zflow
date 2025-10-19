@@ -19,4 +19,5 @@ pub const Expression = union(enum) {
         operator: Token,
         right: *const Expression,
     },
+    variable_name: []const u8,
 };

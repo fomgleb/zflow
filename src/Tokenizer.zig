@@ -9,6 +9,7 @@ const keywords = std.StaticStringMap(Token.Tag).initComptime(.{
     .{ "on", .keyword_on },
     .{ "interval", .keyword_interval },
     .{ "print", .keyword_print },
+    .{ "var", .keyword_var },
     .{ "false", .false },
     .{ "true", .true },
     .{ "null", .null },
@@ -69,6 +70,7 @@ pub const Token = struct {
         keyword_on,
         keyword_interval,
         keyword_print,
+        keyword_var,
 
         invalid,
         eof,
