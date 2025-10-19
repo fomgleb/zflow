@@ -1,8 +1,11 @@
 const std = @import("std");
+const Report = @import("Report.zig");
 const Tokenizer = @This();
 
 source: [:0]const u8,
 index: usize = 0,
+report: *Report,
+was_invalid_token: bool = false,
 
 const keywords = std.StaticStringMap(Token.Tag).initComptime(.{
     .{ "task", .keyword_task },
@@ -82,11 +85,11 @@ pub const Token = struct {
     };
 };
 
-pub fn init(source: [:0]const u8) Tokenizer {
-    return .{ .source = source };
+pub fn init(source: [:0]const u8, report: *Report) Tokenizer {
+    return .{ .source = source, .report = report };
 }
 
-pub fn next(self: *Tokenizer) Token {
+pub fn next(self: *Tokenizer) !Token {
     var result: Token = undefined;
 
     state: switch (State.start) {
@@ -261,12 +264,19 @@ pub fn next(self: *Tokenizer) Token {
         .invalid => {
             self.index += 1;
             switch (self.source[self.index]) {
-                ' ', '\t', '\r', '\n', 0 => result.tag = .invalid,
+                ' ', '\t', '\r', '\n', 0 => {
+                    self.was_invalid_token = true;
+                    result.tag = .invalid;
+                },
                 else => continue :state .invalid,
             }
         },
     }
 
     result.loc.end = self.index;
+
+    if (result.tag == .invalid)
+        try self.report.unexpectedToken(result.loc);
+
     return result;
 }

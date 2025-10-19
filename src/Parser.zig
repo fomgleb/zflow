@@ -8,12 +8,14 @@ source: []const u8,
 tokens: []const Token,
 index: usize = 0,
 arena_state: std.heap.ArenaAllocator,
+stderr: *std.Io.Writer,
 
-pub fn init(allocator: std.mem.Allocator, source: []const u8, tokens: []const Token) Parser {
+pub fn init(allocator: std.mem.Allocator, source: []const u8, tokens: []const Token, stderr: *std.Io.Writer) Parser {
     return .{
         .source = source,
         .tokens = tokens,
         .arena_state = .init(allocator),
+        .stderr = stderr,
     };
 }
 
