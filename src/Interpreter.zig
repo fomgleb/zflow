@@ -76,10 +76,9 @@ pub fn evaluate(self: *Interpreter, expression: Expression) !Any {
         },
         .unary => |u| {
             const right: Any = try self.evaluate(u.right.*);
-            switch (u.operator.tag) {
-                .minus => return .{ .number = -right.number },
-                .bang => return .{ .bool = !right.bool },
-                else => unreachable,
+            switch (u.operator) {
+                .negation => return .{ .number = -right.number },
+                .logical_not => return .{ .bool = !right.bool },
             }
         },
         .variable_name => |n| {

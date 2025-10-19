@@ -11,10 +11,7 @@ pub const Expression = union(enum) {
         string: []const u8,
         number: []const u8,
     },
-    unary: struct {
-        operator: Token,
-        right: *const Expression,
-    },
+    unary: Unary,
     variable_name: []const u8,
 
     pub const Binary = struct {
@@ -50,6 +47,16 @@ pub const Expression = union(enum) {
                     .multiply => .star,
                 };
             }
+        };
+    };
+
+    pub const Unary = struct {
+        operator: Operator,
+        right: *const Expression,
+
+        pub const Operator = enum {
+            negation,
+            logical_not,
         };
     };
 };

@@ -144,7 +144,11 @@ fn unary(self: *Parser) Error!Expression {
 
     switch (self.tokens[self.index].tag) {
         .bang, .minus => {
-            const operator: Token = self.tokens[self.index];
+            const operator: Expression.Unary.Operator = switch (self.tokens[self.index].tag) {
+                .bang => .logical_not,
+                .minus => .negation,
+                else => return self.expected("unknown unary operator"),
+            };
             self.index += 1;
 
             const right: Expression = try self.unary();
