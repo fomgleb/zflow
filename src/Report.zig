@@ -11,14 +11,22 @@ const Coord = struct {
     col: usize,
 };
 
-pub fn unexpectedToken(self: *Report, loc: Loc) !void {
-    const coord_stat: Coord = getCoord(self.src, loc.start);
-    try self.stderr.print("{s}:{}:{}: error: Unexpected token '{s}'\n", .{
-        self.src_name,
-        coord_stat.row + 1,
-        coord_stat.col,
-        self.src[loc.start..loc.end],
-    });
+pub fn unexpectedToken(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
+    self.printLocation(loc) catch return error.StderrWriteFailed;
+    self.stderr.print("parse error: unexpected token '{s}'\n", .{self.src[loc.start..loc.end]}) catch
+        return error.StderrWriteFailed;
+}
+
+pub fn expressionExpected(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
+    self.printLocation(loc) catch return error.StderrWriteFailed;
+    self.stderr.print("parse error: expression expected, found '{s}'\n", .{self.src[loc.start..loc.end]}) catch
+        return error.StderrWriteFailed;
+}
+
+fn printLocation(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
+    const coord_start: Coord = getCoord(self.src, loc.start);
+    self.stderr.print("{s}:{}:{}: ", .{ self.src_name, coord_start.row + 1, coord_start.col }) catch
+        return error.StderrWriteFailed;
 }
 
 fn getCoord(src: []const u8, src_idx: usize) Coord {

@@ -52,20 +52,12 @@ pub fn main() !void {
 
     var report: Report = .{ .src_name = file_path, .src = file_content, .stderr = stderr };
 
-    var tokens: std.ArrayList(Tokeziner.Token) = .empty;
-    defer tokens.deinit(allocator);
     var tokenizer: Tokeziner = .init(file_content, &report);
-    var token: Tokeziner.Token = try tokenizer.next();
-    while (token.tag != .eof) : (token = try tokenizer.next())
-        try tokens.append(allocator, token);
-    if (tokenizer.was_invalid_token)
-        return;
+    const tokens: []const Tokeziner.Token = try tokenizer.getTokens(allocator);
+    defer allocator.free(tokens);
+    if (tokenizer.was_invalid_token) return;
 
-    for (tokens.items) |t| {
-        log.debug("Token: Tag: {}; Value: '{s}'", .{ t.tag, file_content[t.loc.start..t.loc.end] });
-    }
-
-    var parser: Parser = .init(allocator, file_content, tokens.items, stderr);
+    var parser: Parser = .init(allocator, file_content, tokens, stderr);
     defer parser.deinit();
     const statements: []const Statement = try parser.parse();
 

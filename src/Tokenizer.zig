@@ -89,7 +89,18 @@ pub fn init(source: [:0]const u8, report: *Report) Tokenizer {
     return .{ .source = source, .report = report };
 }
 
-pub fn next(self: *Tokenizer) !Token {
+/// Free returned slice with `allocator`.
+pub fn getTokens(self: *Tokenizer, allocator: std.mem.Allocator) error{ StderrWriteFailed, OutOfMemory }![]const Token {
+    var tokens: std.ArrayList(Token) = .empty;
+    while (try self.next()) |token|
+        try tokens.append(allocator, token);
+    return tokens.toOwnedSlice(allocator);
+}
+
+fn next(self: *Tokenizer) error{StderrWriteFailed}!?Token {
+    if (self.index >= self.source.len)
+        return null;
+
     var result: Token = undefined;
 
     state: switch (State.start) {
@@ -146,10 +157,7 @@ pub fn next(self: *Tokenizer) !Token {
                     self.index += 1;
                     continue :state .start;
                 },
-                0 => {
-                    result.tag = .eof;
-                    self.index += 1;
-                },
+                0 => return null,
                 else => continue :state .invalid,
             }
         },
