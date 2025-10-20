@@ -9,18 +9,20 @@ const Interpreter = @This();
 
 allocator: std.mem.Allocator,
 allocated_strs: std.ArrayList([]const u8) = .empty,
+src: [:0]const u8,
 stdout: *std.Io.Writer,
 environment: Environment,
 report: *Report,
 
 const Error = error{ RuntimeError, StdoutWriteFailed, StderrWriteFailed, OutOfMemory };
 
-pub fn init(allocator: std.mem.Allocator, stdout: *std.Io.Writer, report: *Report) Interpreter {
+pub fn init(allocator: std.mem.Allocator, src: [:0]const u8, stdout: *std.Io.Writer, report: *Report) Interpreter {
     return .{
         .allocator = allocator,
         .stdout = stdout,
         .environment = .init(allocator),
         .report = report,
+        .src = src,
     };
 }
 
@@ -116,11 +118,20 @@ fn evaluate(self: *Interpreter, expression: Expression) Error!struct { val: Any,
             }
         },
         .variable_name => |n| {
-            const opt_val: ?Any = self.environment.get(n) catch |err| switch (err) {
+            const var_name: []const u8 = self.src[n.start..n.end];
+            const var_opt_val: ?Any = self.environment.get(var_name) catch |err| switch (err) {
                 error.NameNotDefined => return self.runtimeError(expression.loc, "variable with this name is not defined"),
             };
-            const val: Any = opt_val orelse return self.runtimeError(expression.loc, "variable with this name is defined but has no value");
-            return .{ .val = val, .loc = expression.loc };
+            const var_val: Any = var_opt_val orelse return self.runtimeError(expression.loc, "variable with this name is defined but has no value");
+            return .{ .val = var_val, .loc = expression.loc };
+        },
+        .assignment => |a| {
+            const var_name: []const u8 = self.src[a.name.start..a.name.end];
+            const var_new_val: Any = (try self.evaluate(a.value.*)).val;
+            self.environment.assign(var_name, var_new_val) catch |err| switch (err) {
+                error.NameNotDefined => return self.runtimeError(a.name, "variable with this name is not defined"),
+            };
+            return .{ .val = var_new_val, .loc = expression.loc };
         },
     }
 }

@@ -18,6 +18,11 @@ pub fn define(self: *Environment, name: []const u8, value: ?Any) error{ NameAlre
     try self.values.putNoClobber(name, value);
 }
 
+pub fn assign(self: *Environment, name: []const u8, new_value: Any) error{NameNotDefined}!void {
+    const entry = self.values.getEntry(name) orelse return error.NameNotDefined;
+    entry.value_ptr.* = new_value;
+}
+
 pub fn get(self: Environment, name: []const u8) error{NameNotDefined}!?Any {
     return self.values.get(name) orelse error.NameNotDefined;
 }

@@ -10,7 +10,11 @@ pub const Expression = struct {
         grouping: *const Expression,
         literal: Any,
         unary: Unary,
-        variable_name: []const u8,
+        variable_name: Token.Loc,
+        assignment: struct {
+            name: Token.Loc,
+            value: *const Expression,
+        },
 
         pub const Binary = struct {
             left: *const Expression,

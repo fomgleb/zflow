@@ -5,7 +5,8 @@ const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
 const Parser = @This();
 
-source: []const u8,
+source: [:0]const u8,
+/// Last token tag is .eof.
 tokens: []const Token,
 index: usize = 0,
 arena_state: std.heap.ArenaAllocator,
@@ -14,7 +15,7 @@ had_error: bool = false,
 
 const Error = error{ ParseError, StderrWriteFailed, OutOfMemory };
 
-pub fn init(allocator: std.mem.Allocator, source: []const u8, tokens: []const Token, report: *Report) Parser {
+pub fn init(allocator: std.mem.Allocator, source: [:0]const u8, tokens: []const Token, report: *Report) Parser {
     return .{
         .source = source,
         .tokens = tokens,
@@ -31,7 +32,7 @@ pub fn deinit(self: *Parser) void {
 pub fn parse(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const Statement {
     const allocator: std.mem.Allocator = self.arena_state.allocator();
     var statements: std.ArrayList(Statement) = .empty;
-    while (self.index != self.tokens.len) {
+    while (self.index != self.tokens.len and self.tokens[self.index].tag != .eof) {
         const stmt: Statement = self.declaration() catch |err| switch (err) {
             error.ParseError => {
                 self.index += 1;
@@ -125,9 +126,31 @@ fn expressionStatement(self: *Parser) Error!Statement {
     };
 }
 
-/// Returns this expression: equality.
+/// Returns this expression: assignment.
 fn expression(self: *Parser) Error!Expression {
-    return self.equality();
+    return self.assignment();
+}
+
+/// Returns expression: equality "=" expression | equality.
+fn assignment(self: *Parser) Error!Expression {
+    const expr: Expression = try self.equality();
+
+    if (self.index < self.tokens.len and self.tokens[self.index].tag == .equal) {
+        self.index += 1;
+        const value: Expression = try self.assignment();
+        const allocator: std.mem.Allocator = self.arena_state.allocator();
+        const value_ptr: *Expression = try allocator.create(Expression);
+        value_ptr.* = value;
+        switch (expr.kind) {
+            .variable_name => |v| return .{
+                .loc = .{ .start = expr.loc.start, .end = value.loc.end },
+                .kind = .{ .assignment = .{ .name = v, .value = value_ptr } },
+            },
+            else => return self.parseError(expr.loc, "invalid assignment target", .{}),
+        }
+    }
+
+    return expr;
 }
 
 /// Returns expression: comparison ( ( "!=" | "==" ) comparison )*.
@@ -226,7 +249,7 @@ fn primary(self: *Parser) Error!Expression {
             self.index += 1;
             return .{
                 .loc = loc,
-                .kind = .{ .variable_name = self.source[loc.start..loc.end] },
+                .kind = .{ .variable_name = loc },
             };
         },
         else => return self.expected("expression"),
@@ -255,10 +278,10 @@ fn binary(
         }
 
         const operator: Expression.Kind.Binary.Operator = if (operator_opt) |o| o else break;
-        end_pos = self.tokens[self.index].loc.end;
         self.index += 1;
 
         const right: Expression = try next_precedence(self);
+        end_pos = right.loc.end;
         const right_ptr: *Expression = try allocator.create(Expression);
         right_ptr.* = right;
 
@@ -277,7 +300,8 @@ fn binary(
 
 fn expected(self: *Parser, msg: []const u8) error{ ParseError, StderrWriteFailed } {
     const loc: Token.Loc = self.tokens[self.index].loc;
-    return self.parseError(loc, "expected {s}, found {s}", .{ msg, self.source[loc.start..loc.end] });
+    const found: []const u8 = if (loc.start == self.source.len) "End Of File" else self.source[loc.start..loc.end];
+    return self.parseError(loc, "expected {s}, found '{s}'", .{ msg, found });
 }
 
 fn parseError(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: anytype) error{ ParseError, StderrWriteFailed } {

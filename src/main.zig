@@ -62,7 +62,7 @@ pub fn main() !u8 {
     const statements: []const Statement = try parser.parse();
     if (parser.had_error) return 1;
 
-    var interpreter: Interpreter = .init(allocator, stdout, &report);
+    var interpreter: Interpreter = .init(allocator, file_content, stdout, &report);
     defer interpreter.deinit();
     try interpreter.interpret(statements);
 

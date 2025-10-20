@@ -3,7 +3,7 @@ const Loc = @import("Tokenizer.zig").Token.Loc;
 const Report = @This();
 
 src_name: []const u8,
-src: []const u8,
+src: [:0]const u8,
 stderr: *std.Io.Writer,
 
 const Coord = struct {
@@ -73,6 +73,9 @@ fn findLineStart(self: Report, src_idx: usize) usize {
 }
 
 fn findLineEnd(self: Report, src_idx: usize) usize {
+    if (src_idx >= self.src.len)
+        return src_idx;
+
     for (src_idx..self.src.len) |idx|
         if (self.src[idx] == '\n')
             return idx;
