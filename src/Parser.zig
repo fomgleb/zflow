@@ -66,7 +66,7 @@ fn variableDeclaration(self: *Parser) Error!Statement {
     const token: Token = self.tokens[self.index];
     const variable_name: []const u8 = switch (token.tag) {
         .identifier => self.source[token.loc.start..token.loc.end],
-        else => return self.expected("identifier expected"),
+        else => return self.expected("identifier"),
     };
     self.index += 1;
 
@@ -78,7 +78,7 @@ fn variableDeclaration(self: *Parser) Error!Statement {
     };
 
     if (self.tokens[self.index].tag != .semicolon)
-        return self.expected("';' expected after variable declaration");
+        return self.expected("';' after variable declaration");
     const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
 
@@ -105,7 +105,7 @@ fn printStatement(self: *Parser) Error!Statement {
     self.index += 1;
     const print_input: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
-        return self.expected("';' expected after expression");
+        return self.expected("';' after expression");
     const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
     return .{ .loc = .{ .start = start_pos, .end = end_pos }, .kind = .{ .print = print_input } };
@@ -116,7 +116,7 @@ fn expressionStatement(self: *Parser) Error!Statement {
     const start_pos: usize = self.tokens[self.index].loc.start;
     const expr: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
-        return self.expected("';' expected after expression");
+        return self.expected("';' after expression");
     const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
     return .{
@@ -160,7 +160,7 @@ fn unary(self: *Parser) Error!Expression {
             const operator: Expression.Kind.Unary.Operator = switch (token.tag) {
                 .bang => .logical_not,
                 .minus => .negation,
-                else => return self.expected("unknown unary operator"),
+                else => return self.parseError(self.tokens[self.index].loc, "unknown unary operator", .{}),
             };
             self.index += 1;
 
@@ -211,7 +211,7 @@ fn primary(self: *Parser) Error!Expression {
             self.index += 1;
             const expr: Expression = try self.expression();
             if (self.tokens[self.index].tag != .right_paren)
-                return self.expected("')' expected after expression");
+                return self.expected("')' after expression");
             const end_pos: usize = self.tokens[self.index].loc.end;
             self.index += 1;
             const expr_ptr: *Expression = try allocator.create(Expression);
@@ -229,7 +229,7 @@ fn primary(self: *Parser) Error!Expression {
                 .kind = .{ .variable_name = self.source[loc.start..loc.end] },
             };
         },
-        else => return self.expected("expression expected"),
+        else => return self.expected("expression"),
     }
 }
 
@@ -276,7 +276,12 @@ fn binary(
 }
 
 fn expected(self: *Parser, msg: []const u8) error{ ParseError, StderrWriteFailed } {
-    try self.report.expected(self.tokens[self.index].loc, msg);
+    const loc: Token.Loc = self.tokens[self.index].loc;
+    return self.parseError(loc, "expected {s}, found {s}", .{ msg, self.source[loc.start..loc.end] });
+}
+
+fn parseError(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: anytype) error{ ParseError, StderrWriteFailed } {
+    try self.report.parseError(loc, fmt, args);
     self.had_error = true;
     return error.ParseError;
 }

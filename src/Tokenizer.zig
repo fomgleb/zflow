@@ -284,7 +284,7 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!?Token {
     result.loc.end = self.index;
 
     if (result.tag == .invalid)
-        try self.report.unexpectedToken(result.loc);
+        try self.report.parseError(result.loc, "unexpected token: '{s}'", .{self.source[result.loc.start..result.loc.end]});
 
     return result;
 }

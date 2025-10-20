@@ -160,7 +160,7 @@ fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ Runt
     };
 }
 
-fn runtimeError(self: *Interpreter, loc: Loc, msg: []const u8) error{ RuntimeError, StderrWriteFailed } {
-    try self.report.runtimeError(loc, msg);
+fn runtimeError(self: *Interpreter, loc: Loc, comptime msg: []const u8) error{ RuntimeError, StderrWriteFailed } {
+    try self.report.runtimeError(loc, msg, .{});
     return error.RuntimeError;
 }

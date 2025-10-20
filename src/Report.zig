@@ -11,35 +11,34 @@ const Coord = struct {
     col: usize,
 };
 
-pub fn unexpectedToken(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
-    self.printLocation(loc) catch return error.StderrWriteFailed;
-    self.stderr.print("parse error: unexpected token '{s}'\n", .{self.src[loc.start..loc.end]}) catch
-        return error.StderrWriteFailed;
+pub fn parseError(self: *Report, loc: Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
+    self.printError(loc, "parse error: " ++ fmt, args) catch |err| switch (err) {
+        error.WriteFailed => return error.StderrWriteFailed,
+    };
 }
 
-pub fn expected(self: *Report, loc: Loc, msg: []const u8) error{StderrWriteFailed}!void {
-    self.printLocation(loc) catch return error.StderrWriteFailed;
-    self.stderr.print("parse error: {s}, found '{s}'\n", .{ msg, self.src[loc.start..loc.end] }) catch
-        return error.StderrWriteFailed;
+pub fn runtimeError(self: *Report, loc: Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
+    self.printError(loc, "runtime error: " ++ fmt, args) catch |err| switch (err) {
+        error.WriteFailed => return error.StderrWriteFailed,
+    };
 }
 
-pub fn runtimeError(self: *Report, loc: Loc, msg: []const u8) error{StderrWriteFailed}!void {
-    self.printLocation(loc) catch return error.StderrWriteFailed;
-    self.stderr.print("runtime error: {s}\n", .{msg}) catch return error.StderrWriteFailed;
+fn printError(self: *Report, loc: Loc, comptime fmt: []const u8, args: anytype) error{WriteFailed}!void {
+    try self.printLocation(loc);
+    try self.stderr.print(fmt ++ "\n", args);
     const line_start: usize = self.findLineStart(loc.start);
     const line_end: usize = self.findLineEnd(loc.end);
-    self.stderr.print("{s}\n", .{self.src[line_start..line_end]}) catch return error.StderrWriteFailed;
+    try self.stderr.print("{s}\n", .{self.src[line_start..line_end]});
     for (0..loc.start - line_start) |_|
-        self.stderr.writeByte(' ') catch return error.StderrWriteFailed;
+        try self.stderr.writeByte(' ');
     for (0..loc.end - loc.start) |_|
-        self.stderr.writeByte('~') catch return error.StderrWriteFailed;
-    self.stderr.writeAll("\n\n") catch return error.StderrWriteFailed;
+        try self.stderr.writeByte('~');
+    try self.stderr.writeAll("\n\n");
 }
 
-fn printLocation(self: *Report, loc: Loc) error{StderrWriteFailed}!void {
+fn printLocation(self: *Report, loc: Loc) error{WriteFailed}!void {
     const coord_start: Coord = getCoord(self.src, loc.start);
-    self.stderr.print("{s}:{}:{}: ", .{ self.src_name, coord_start.row + 1, coord_start.col }) catch
-        return error.StderrWriteFailed;
+    try self.stderr.print("{s}:{}:{}: ", .{ self.src_name, coord_start.row + 1, coord_start.col });
 }
 
 fn getCoord(src: []const u8, src_idx: usize) Coord {
