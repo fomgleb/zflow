@@ -178,9 +178,9 @@ fn expression(self: *Parser) Error!Expression {
     return self.assignment();
 }
 
-/// Returns expression: equality "=" expression | equality.
+/// Returns expression: logicOr "=" assignment | logicOr.
 fn assignment(self: *Parser) Error!Expression {
-    const expr: Expression = try self.equality();
+    const expr: Expression = try self.logicOr();
 
     if (self.index < self.tokens.len and self.tokens[self.index].tag == .equal) {
         self.index += 1;
@@ -198,6 +198,16 @@ fn assignment(self: *Parser) Error!Expression {
     }
 
     return expr;
+}
+
+/// Produces expression: logicAnd ("or" logicAnd)*.
+fn logicOr(self: *Parser) Error!Expression {
+    return self.binary(&.{.logic_or}, logicAnd);
+}
+
+/// Produces expression: equality ("and" equality)*.
+fn logicAnd(self: *Parser) Error!Expression {
+    return self.binary(&.{.logic_and}, equality);
 }
 
 /// Returns expression: comparison ( ( "!=" | "==" ) comparison )*.

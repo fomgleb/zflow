@@ -33,6 +33,8 @@ pub const Expression = struct {
                 concat_strings,
                 divide,
                 multiply,
+                logic_and,
+                logic_or,
 
                 pub fn toTokenTag(self: Operator) Token.Tag {
                     return switch (self) {
@@ -47,6 +49,8 @@ pub const Expression = struct {
                         .concat_strings => .plus_plus,
                         .divide => .slash,
                         .multiply => .star,
+                        .logic_and => .keyword_and,
+                        .logic_or => .keyword_or,
                     };
                 }
             };

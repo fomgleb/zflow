@@ -80,35 +80,59 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
     switch (expression.kind) {
         .binary => |b| {
             const left = try self.evaluate(environment, b.left.*);
-            const right = try self.evaluate(environment, b.right.*);
-            const loc: Loc = .{ .start = left.loc.start, .end = right.loc.end };
             switch (b.operator) {
-                .not_equal => return .{ .val = .{ .bool = !(try self.isEqual(left.val, right.val, loc)) }, .loc = loc },
-                .equal => return .{ .val = .{ .bool = try self.isEqual(left.val, right.val, loc) }, .loc = loc },
-                .greater, .greater_or_equal, .less, .less_or_equal, .minus, .plus, .divide, .multiply => |op| {
-                    const l: f64 = if (left.val == .number) left.val.number else return self.runtimeError(loc, "operands must be numbers");
-                    const r: f64 = if (right.val == .number) right.val.number else return self.runtimeError(loc, "operands must be numbers");
-                    return switch (op) {
-                        .greater => .{ .val = .{ .bool = l > r }, .loc = loc },
-                        .greater_or_equal => .{ .val = .{ .bool = l >= r }, .loc = loc },
-                        .less => .{ .val = .{ .bool = l < r }, .loc = loc },
-                        .less_or_equal => .{ .val = .{ .bool = l <= r }, .loc = loc },
-                        .minus => .{ .val = .{ .number = l - r }, .loc = loc },
-                        .plus => .{ .val = .{ .number = l + r }, .loc = loc },
-                        .divide => .{ .val = .{ .number = l / r }, .loc = loc },
-                        .multiply => .{ .val = .{ .number = l * r }, .loc = loc },
-                        else => unreachable,
-                    };
-                },
-                .concat_strings => {
-                    const l: []const u8 = if (left.val == .string) left.val.string else return self.runtimeError(loc, "operands must be strings");
-                    const r: []const u8 = if (right.val == .string) right.val.string else return self.runtimeError(loc, "operands must be strings");
+                .not_equal,
+                .equal,
+                .greater,
+                .greater_or_equal,
+                .less,
+                .less_or_equal,
+                .minus,
+                .plus,
+                .divide,
+                .multiply,
+                .concat_strings,
+                => {
+                    const right = try self.evaluate(environment, b.right.*);
+                    const loc: Loc = .{ .start = left.loc.start, .end = right.loc.end };
+                    switch (b.operator) {
+                        .not_equal => return .{ .val = .{ .bool = !(try self.isEqual(left.val, right.val, loc)) }, .loc = loc },
+                        .equal => return .{ .val = .{ .bool = try self.isEqual(left.val, right.val, loc) }, .loc = loc },
+                        .greater, .greater_or_equal, .less, .less_or_equal, .minus, .plus, .divide, .multiply => |op| {
+                            const l: f64 = if (left.val == .number) left.val.number else return self.runtimeError(loc, "operands must be numbers");
+                            const r: f64 = if (right.val == .number) right.val.number else return self.runtimeError(loc, "operands must be numbers");
+                            return switch (op) {
+                                .greater => .{ .val = .{ .bool = l > r }, .loc = loc },
+                                .greater_or_equal => .{ .val = .{ .bool = l >= r }, .loc = loc },
+                                .less => .{ .val = .{ .bool = l < r }, .loc = loc },
+                                .less_or_equal => .{ .val = .{ .bool = l <= r }, .loc = loc },
+                                .minus => .{ .val = .{ .number = l - r }, .loc = loc },
+                                .plus => .{ .val = .{ .number = l + r }, .loc = loc },
+                                .divide => .{ .val = .{ .number = l / r }, .loc = loc },
+                                .multiply => .{ .val = .{ .number = l * r }, .loc = loc },
+                                else => unreachable,
+                            };
+                        },
+                        .concat_strings => {
+                            const l: []const u8 = if (left.val == .string) left.val.string else return self.runtimeError(loc, "operands must be strings");
+                            const r: []const u8 = if (right.val == .string) right.val.string else return self.runtimeError(loc, "operands must be strings");
 
-                    const str: []u8 = try self.allocStr(l.len + r.len);
-                    var str_writer: std.Io.Writer = .fixed(str);
-                    str_writer.writeAll(l) catch unreachable;
-                    str_writer.writeAll(r) catch unreachable;
-                    return .{ .val = .{ .string = str }, .loc = loc };
+                            const str: []u8 = try self.allocStr(l.len + r.len);
+                            var str_writer: std.Io.Writer = .fixed(str);
+                            str_writer.writeAll(l) catch unreachable;
+                            str_writer.writeAll(r) catch unreachable;
+                            return .{ .val = .{ .string = str }, .loc = loc };
+                        },
+                        .logic_and, .logic_or => unreachable,
+                    }
+                },
+                .logic_and, .logic_or => |logic| {
+                    const l: bool = if (left.val == .bool) left.val.bool else return self.runtimeError(left.loc, "operands must be bools");
+                    if (l == if (logic == .logic_and) false else if (logic == .logic_or) true else unreachable)
+                        return .{ .val = .{ .bool = l }, .loc = expression.loc };
+                    const right = try self.evaluate(environment, b.right.*);
+                    const r: bool = if (right.val == .bool) right.val.bool else return self.runtimeError(right.loc, "operands must be bools");
+                    return .{ .val = .{ .bool = r }, .loc = expression.loc };
                 },
             }
         },
