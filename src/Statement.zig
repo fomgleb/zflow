@@ -12,5 +12,10 @@ pub const Statement = struct {
             value: ?Expression,
         },
         block: std.ArrayList(Statement),
+        if_else: struct {
+            condition: Expression,
+            true_branch: *const Statement,
+            false_branch: ?*const Statement,
+        },
     },
 };

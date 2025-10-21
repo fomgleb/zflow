@@ -63,6 +63,16 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
             for (stmts.items) |stmt|
                 try self.execute(&block_environment, stmt);
         },
+        .if_else => |stmt| {
+            const condition: bool = switch ((try self.evaluate(environment, stmt.condition)).val) {
+                .bool => |b| b,
+                else => return self.runtimeError(stmt.condition.loc, "condition must be bool"),
+            };
+            if (condition)
+                try self.execute(environment, stmt.true_branch.*)
+            else if (stmt.false_branch) |f|
+                try self.execute(environment, f.*);
+        },
     }
 }
 

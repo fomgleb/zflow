@@ -92,10 +92,11 @@ fn variableDeclaration(self: *Parser) Error!Statement {
     };
 }
 
-/// Returns a statement: printStatement | block | expressionStatement.
+/// Returns a statement: printStatement | ifStatement | block | expressionStatement.
 fn statement(self: *Parser) Error!Statement {
     switch (self.tokens[self.index].tag) {
         .keyword_print => return try self.printStatement(),
+        .keyword_if => return try self.ifStatement(),
         .open_brace => return try self.block(),
         else => return self.expressionStatement(),
     }
@@ -111,6 +112,34 @@ fn printStatement(self: *Parser) Error!Statement {
     const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
     return .{ .loc = .{ .start = start_pos, .end = end_pos }, .kind = .{ .print = print_input } };
+}
+
+/// Produces statement: "if" expression statement ( "else" statement )?.
+fn ifStatement(self: *Parser) Error!Statement {
+    const loc_start: usize = self.tokens[self.index].loc.end;
+    self.index += 1; // Skip 'if' keyword.
+    const condition: Expression = try self.expression();
+    const true_branch: Statement = try self.statement();
+    const false_branch: ?Statement = blk: switch (self.tokens[self.index].tag) {
+        .keyword_else => {
+            self.index += 1; // Skip 'else' keyword.
+            break :blk try self.statement();
+        },
+        else => break :blk null,
+    };
+
+    const allocator: std.mem.Allocator = self.arena_state.allocator();
+
+    const true_branch_ptr: *Statement = try allocator.create(Statement);
+    true_branch_ptr.* = true_branch;
+
+    const false_branch_ptr: ?*Statement = if (false_branch != null) try allocator.create(Statement) else null;
+    if (false_branch_ptr) |p| p.* = false_branch.?;
+
+    return .{
+        .loc = .{ .start = loc_start, .end = if (false_branch) |b| b.loc.end else true_branch.loc.end },
+        .kind = .{ .if_else = .{ .condition = condition, .true_branch = true_branch_ptr, .false_branch = false_branch_ptr } },
+    };
 }
 
 // Returns statement: "{" declaration* "}".
