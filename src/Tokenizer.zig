@@ -218,7 +218,7 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!Token {
             self.index += 1;
             switch (self.source[self.index]) {
                 '0'...'9' => continue :state .float_literal,
-                ' ', '\t', '\r', '\n', 0 => result.tag = .number_literal,
+                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', 0 => result.tag = .number_literal,
                 else => continue :state .invalid,
             }
         },

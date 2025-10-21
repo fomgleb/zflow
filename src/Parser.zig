@@ -92,10 +92,11 @@ fn variableDeclaration(self: *Parser) Error!Statement {
     };
 }
 
-/// Returns a statement: expressionStatement | printStatement.
+/// Returns a statement: printStatement | block | expressionStatement.
 fn statement(self: *Parser) Error!Statement {
     switch (self.tokens[self.index].tag) {
         .keyword_print => return try self.printStatement(),
+        .open_brace => return try self.block(),
         else => return self.expressionStatement(),
     }
 }
@@ -103,13 +104,30 @@ fn statement(self: *Parser) Error!Statement {
 /// Returns a statement: expression ";".
 fn printStatement(self: *Parser) Error!Statement {
     const start_pos: usize = self.tokens[self.index].loc.start;
-    self.index += 1;
+    self.index += 1; // Skip 'print' keyword.
     const print_input: Expression = try self.expression();
     if (self.tokens[self.index].tag != .semicolon)
         return self.expected("';' after expression");
     const end_pos: usize = self.tokens[self.index].loc.end;
     self.index += 1;
     return .{ .loc = .{ .start = start_pos, .end = end_pos }, .kind = .{ .print = print_input } };
+}
+
+// Returns statement: "{" declaration* "}".
+fn block(self: *Parser) Error!Statement {
+    self.index += 1; // Skip '{'.
+    var statements: std.ArrayList(Statement) = .empty;
+    blk: switch (self.tokens[self.index].tag) {
+        .close_brace => {
+            defer self.index += 1;
+            return .{ .loc = self.tokens[self.index].loc, .kind = .{ .block = statements } };
+        },
+        .eof => return self.expected("'}' after block"),
+        else => {
+            try statements.append(self.arena_state.allocator(), try self.declaration());
+            continue :blk self.tokens[self.index].tag;
+        },
+    }
 }
 
 /// Returns a statement: expression ";".
