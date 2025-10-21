@@ -346,11 +346,10 @@ fn binary(
         left_ptr.* = left;
 
         left = Expression{
-            .loc = undefined,
+            .loc = .{ .start = start_pos, .end = end_pos },
             .kind = .{ .binary = .{ .left = left_ptr, .operator = operator, .right = right_ptr } },
         };
     }
-    left.loc = .{ .start = start_pos, .end = end_pos };
 
     return left;
 }
