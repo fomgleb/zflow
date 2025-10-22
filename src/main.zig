@@ -57,12 +57,15 @@ pub fn main() !u8 {
     defer allocator.free(tokens);
     if (tokenizer.was_invalid_token) return 1;
 
-    var parser: Parser = .init(allocator, file_content, tokens, &report);
-    defer parser.deinit();
-    const statements: []const Statement = try parser.parse();
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena_allocator: std.mem.Allocator = arena_state.allocator();
+
+    var parser: Parser = .init(arena_allocator, file_content, tokens, &report);
+    const statements: []const Statement = try parser.parseLeaky();
     if (parser.had_error) return 1;
 
-    var interpreter: Interpreter = .init(allocator, file_content, stdout, &report);
+    var interpreter: Interpreter = .init(arena_allocator, file_content, stdout, &report);
     defer interpreter.deinit();
     try interpreter.interpret(statements);
 

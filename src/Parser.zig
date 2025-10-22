@@ -9,28 +9,23 @@ source: [:0]const u8,
 /// Last token tag is .eof.
 tokens: []const Token,
 index: usize = 0,
-arena_state: std.heap.ArenaAllocator,
+arena_allocator: std.mem.Allocator,
 report: *Report,
 had_error: bool = false,
 
 const Error = error{ ParseError, StderrWriteFailed, OutOfMemory };
 
-pub fn init(allocator: std.mem.Allocator, source: [:0]const u8, tokens: []const Token, report: *Report) Parser {
+pub fn init(arena_allocator: std.mem.Allocator, source: [:0]const u8, tokens: []const Token, report: *Report) Parser {
     return .{
         .source = source,
         .tokens = tokens,
-        .arena_state = .init(allocator),
+        .arena_allocator = arena_allocator,
         .report = report,
     };
 }
 
-pub fn deinit(self: *Parser) void {
-    self.arena_state.deinit();
-}
-
 /// Returns a slice of statements which is freed in Parser.deinit().
-pub fn parse(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const Statement {
-    const allocator: std.mem.Allocator = self.arena_state.allocator();
+pub fn parseLeaky(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const Statement {
     var statements: std.ArrayList(Statement) = .empty;
     while (self.index != self.tokens.len and self.tokens[self.index].tag != .eof) {
         const stmt: Statement = self.declaration() catch |err| switch (err) {
@@ -46,7 +41,7 @@ pub fn parse(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const Stat
             else => |e| return e,
         };
 
-        try statements.append(allocator, stmt);
+        try statements.append(self.arena_allocator, stmt);
     }
     return statements.items;
 }
@@ -128,12 +123,10 @@ fn ifStatement(self: *Parser) Error!Statement {
         else => break :blk null,
     };
 
-    const allocator: std.mem.Allocator = self.arena_state.allocator();
-
-    const true_branch_ptr: *Statement = try allocator.create(Statement);
+    const true_branch_ptr: *Statement = try self.arena_allocator.create(Statement);
     true_branch_ptr.* = true_branch;
 
-    const false_branch_ptr: ?*Statement = if (false_branch != null) try allocator.create(Statement) else null;
+    const false_branch_ptr: ?*Statement = if (false_branch != null) try self.arena_allocator.create(Statement) else null;
     if (false_branch_ptr) |p| p.* = false_branch.?;
 
     return .{
@@ -153,7 +146,7 @@ fn block(self: *Parser) Error!Statement {
         },
         .eof => return self.expected("'}' after block"),
         else => {
-            try statements.append(self.arena_state.allocator(), try self.declaration());
+            try statements.append(self.arena_allocator, try self.declaration());
             continue :blk self.tokens[self.index].tag;
         },
     }
@@ -185,8 +178,7 @@ fn assignment(self: *Parser) Error!Expression {
     if (self.index < self.tokens.len and self.tokens[self.index].tag == .equal) {
         self.index += 1;
         const value: Expression = try self.assignment();
-        const allocator: std.mem.Allocator = self.arena_state.allocator();
-        const value_ptr: *Expression = try allocator.create(Expression);
+        const value_ptr: *Expression = try self.arena_allocator.create(Expression);
         value_ptr.* = value;
         switch (expr.kind) {
             .variable_name => |v| return .{
@@ -232,8 +224,6 @@ fn factor(self: *Parser) Error!Expression {
 
 /// Returns expression: ( "!" | "-" ) unary | primary.
 fn unary(self: *Parser) Error!Expression {
-    const allocator: std.mem.Allocator = self.arena_state.allocator();
-
     switch (self.tokens[self.index].tag) {
         .bang, .minus => {
             const token: Token = self.tokens[self.index];
@@ -245,7 +235,7 @@ fn unary(self: *Parser) Error!Expression {
             self.index += 1;
 
             const right: Expression = try self.unary();
-            const right_ptr: *Expression = try allocator.create(Expression);
+            const right_ptr: *Expression = try self.arena_allocator.create(Expression);
             right_ptr.* = right;
 
             return .{
@@ -262,8 +252,6 @@ fn unary(self: *Parser) Error!Expression {
 /// Returns expression:
 /// NUMBER | STRING | "true" | "false" | "null" | "(" expression ")" | IDENTIFIER.
 fn primary(self: *Parser) Error!Expression {
-    const allocator: std.mem.Allocator = self.arena_state.allocator();
-
     switch (self.tokens[self.index].tag) {
         .false, .true => |b| {
             const loc: Token.Loc = self.tokens[self.index].loc;
@@ -294,7 +282,7 @@ fn primary(self: *Parser) Error!Expression {
                 return self.expected("')' after expression");
             const end_pos: usize = self.tokens[self.index].loc.end;
             self.index += 1;
-            const expr_ptr: *Expression = try allocator.create(Expression);
+            const expr_ptr: *Expression = try self.arena_allocator.create(Expression);
             expr_ptr.* = expr;
             return .{
                 .loc = .{ .start = start_pos, .end = end_pos },
@@ -323,8 +311,6 @@ fn binary(
     const start_pos: usize = left.loc.start;
     var end_pos: usize = left.loc.end;
 
-    const allocator: std.mem.Allocator = self.arena_state.allocator();
-
     while (self.index < self.tokens.len) {
         var operator_opt: ?Expression.Kind.Binary.Operator = null;
         inline for (operators) |operator| {
@@ -339,10 +325,10 @@ fn binary(
 
         const right: Expression = try next_precedence(self);
         end_pos = right.loc.end;
-        const right_ptr: *Expression = try allocator.create(Expression);
+        const right_ptr: *Expression = try self.arena_allocator.create(Expression);
         right_ptr.* = right;
 
-        const left_ptr: *Expression = try allocator.create(Expression);
+        const left_ptr: *Expression = try self.arena_allocator.create(Expression);
         left_ptr.* = left;
 
         left = Expression{
