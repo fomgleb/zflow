@@ -88,13 +88,13 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
                     return if (right == .number)
                         .{ .number = -right.number }
                     else
-                        self.runtimeError(u.right.loc, "operand must be number");
+                        self.expectedError(u.right.loc, "number", right);
                 },
                 .logical_not => {
                     return if (right == .bool)
                         .{ .bool = !right.bool }
                     else
-                        self.runtimeError(u.right.loc, "operand must be bool");
+                        self.expectedError(u.right.loc, "bool", right);
                 },
             }
         },
@@ -142,8 +142,8 @@ fn evaluateBinary(
                 .not_equal => return .{ .bool = !(try self.isEqual(left, right, loc)) },
                 .equal => return .{ .bool = try self.isEqual(left, right, loc) },
                 .greater, .greater_or_equal, .less, .less_or_equal, .minus, .plus, .divide, .multiply => |op| {
-                    const l: f64 = if (left == .number) left.number else return self.runtimeError(loc, "operands must be numbers");
-                    const r: f64 = if (right == .number) right.number else return self.runtimeError(loc, "operands must be numbers");
+                    const l: f64 = if (left == .number) left.number else return self.expectedError(binary.left.loc, "number", left);
+                    const r: f64 = if (right == .number) right.number else return self.expectedError(binary.right.loc, "number", right);
                     return switch (op) {
                         .greater => .{ .bool = l > r },
                         .greater_or_equal => .{ .bool = l >= r },
@@ -157,8 +157,8 @@ fn evaluateBinary(
                     };
                 },
                 .concat_strings => {
-                    const l: []const u8 = if (left == .string) left.string else return self.runtimeError(binary.left.loc, "operands must be strings");
-                    const r: []const u8 = if (right == .string) right.string else return self.runtimeError(binary.right.loc, "operands must be strings");
+                    const l: []const u8 = if (left == .string) left.string else return self.expectedError(binary.left.loc, "string", left);
+                    const r: []const u8 = if (right == .string) right.string else return self.expectedError(binary.right.loc, "string", right);
 
                     const str: []u8 = try self.allocStr(l.len + r.len);
                     var str_writer: std.Io.Writer = .fixed(str);
@@ -170,11 +170,11 @@ fn evaluateBinary(
             }
         },
         .logic_and, .logic_or => |logic| {
-            const l: bool = if (left == .bool) left.bool else return self.runtimeError(binary.left.loc, "operands must be bools");
+            const l: bool = if (left == .bool) left.bool else return self.expectedError(binary.left.loc, "bool", left);
             if (l == if (logic == .logic_and) false else if (logic == .logic_or) true else unreachable)
                 return .{ .bool = l };
             const right = try self.evaluate(environment, binary.right.*);
-            const r: bool = if (right == .bool) right.bool else return self.runtimeError(binary.right.loc, "operands must be bools");
+            const r: bool = if (right == .bool) right.bool else return self.expectedError(binary.right.loc, "bool", right);
             return .{ .bool = r };
         },
     }
@@ -217,5 +217,10 @@ fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ Runt
 
 fn runtimeError(self: *Interpreter, loc: Loc, comptime msg: []const u8) error{ RuntimeError, StderrWriteFailed } {
     try self.report.runtimeError(loc, msg, .{});
+    return error.RuntimeError;
+}
+
+fn expectedError(self: *Interpreter, loc: Loc, exp: []const u8, found: Any) error{ RuntimeError, StderrWriteFailed } {
+    try self.report.runtimeError(loc, "expected '{s}', found '{s}'", .{ exp, @tagName(found) });
     return error.RuntimeError;
 }
