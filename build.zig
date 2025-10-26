@@ -31,4 +31,21 @@ pub fn build(b: *Build) void {
     run.step.dependOn(b.getInstallStep());
     if (b.args) |args|
         run.addArgs(args);
+
+    const test_mod: *Module = b.createModule(.{
+        .root_source_file = b.path("src/tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = imports,
+    });
+
+    // const test_check: *Step.Compile = b.addTest(.{ .name = "check", .root_module = test_mod });
+    // b.step("check", "Check if project compiles").dependOn(&test_check.step);
+
+    const test_exe: *Step.Compile = b.addTest(.{ .name = "test", .root_module = test_mod });
+    const install_test_exe: *Step.InstallArtifact = b.addInstallArtifact(test_exe, .{});
+    b.step("test_exe", "Compile `text` for debugging tests").dependOn(&install_test_exe.step);
+
+    const run_tests: *Step.Run = b.addRunArtifact(test_exe);
+    b.step("test", "Run unit tests").dependOn(&run_tests.step);
 }
