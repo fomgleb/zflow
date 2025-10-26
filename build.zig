@@ -4,15 +4,20 @@ const Module = Build.Module;
 const Step = Build.Step;
 
 pub fn build(b: *Build) void {
-    const target: std.Build.ResolvedTarget = b.standardTargetOptions(.{});
+    const target: Build.ResolvedTarget = b.standardTargetOptions(.{});
     const optimize: std.builtin.OptimizeMode = b.standardOptimizeOption(.{});
 
     const use_llvm: bool = b.option(bool, "use-llvm", "Default is false") orelse false;
+
+    const imports = &[_]Module.Import{
+        .{ .name = "zig_kit", .module = b.dependency("zig_kit", .{ .target = target, .optimize = optimize }).module("zig_kit") },
+    };
 
     const mod: *Module = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = imports,
     });
 
     const exe: *Step.Compile = b.addExecutable(.{ .name = "zflow", .root_module = mod, .use_llvm = use_llvm });

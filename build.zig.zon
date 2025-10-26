@@ -3,6 +3,12 @@
     .version = "0.1.0",
     .fingerprint = 0x6c4061ff9f42f3c,
     .minimum_zig_version = "0.15.2",
+    .dependencies = .{
+        .zig_kit = .{
+            .url = "https://codeberg.org/fomgleb/zig-kit/archive/v0.2.3.tar.gz",
+            .hash = "zig_kit-0.2.3-VtgwvBImAABcKExJEOJIOD3dXT5FuFEi8ILT1eHXQVUw",
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
