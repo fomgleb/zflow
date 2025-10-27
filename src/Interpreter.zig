@@ -64,7 +64,7 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
         .variable => |v| {
             const variable_value: ?Any = if (v.value) |val| try self.evaluate(environment, val) else null;
             environment.define(v.name, variable_value) catch |err| switch (err) {
-                error.NameAlreadyDefined => return self.runtimeError(statement.loc, "variable with this name is already defined"),
+                error.NameAlreadyDefined => return self.runtimeErr("variable with name '{s}' is already defined", .{v.name}, statement.loc),
                 else => |e| return e,
             };
         },
@@ -77,7 +77,7 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
         .if_else => |stmt| {
             const condition: bool = switch (try self.evaluate(environment, stmt.condition)) {
                 .bool => |b| b,
-                else => return self.runtimeError(stmt.condition.loc, "condition must be bool"),
+                else => |e| return self.expectedErr("'bool' in condition", e, stmt.condition.loc),
             };
             if (condition)
                 try self.execute(environment, stmt.true_branch.*)
@@ -87,7 +87,7 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
         .interval_task => |i| {
             const interval: u64 = switch (try self.evaluate(environment, i.interval)) {
                 .timespan => |t| t,
-                else => |e| return self.expectedError(i.interval.loc, "'timestamp'", e),
+                else => |e| return self.expectedErr("'timestamp'", e, i.interval.loc),
             };
             const interval_task_ptr: **StoppableThread = self.interval_tasks.addOneAssumeCapacity();
             interval_task_ptr.* = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval);
@@ -103,22 +103,22 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
         .unary => |u| {
             const r: Any = try self.evaluate(environment, u.right.*);
             return switch (u.operator) {
-                .negation => if (r == .number) .{ .number = -r.number } else self.expectedError(u.right.loc, "'number'", r),
-                .logical_not => if (r == .bool) .{ .bool = !r.bool } else self.expectedError(u.right.loc, "'bool'", r),
+                .negation => if (r == .number) .{ .number = -r.number } else self.expectedErr("'number'", r, u.right.loc),
+                .logical_not => if (r == .bool) .{ .bool = !r.bool } else self.expectedErr("'bool'", r, u.right.loc),
             };
         },
         .variable_name => |n| {
             const var_name: []const u8 = self.src[n.start..n.end];
             const var_opt_val: ?Any = environment.get(var_name) catch |err| switch (err) {
-                error.NameNotDefined => return self.runtimeError(expression.loc, "variable with this name is not defined"),
+                error.NameNotDefined => return self.runtimeErr("variable with name '{s}' is not defined", .{var_name}, expression.loc),
             };
-            return var_opt_val orelse return self.runtimeError(expression.loc, "variable with this name is defined but has no value");
+            return var_opt_val orelse return self.runtimeErr("variable with name '{s}' is defined but has no value", .{var_name}, expression.loc);
         },
         .assignment => |a| {
             const var_name: []const u8 = self.src[a.name.start..a.name.end];
             const var_new_val: Any = try self.evaluate(environment, a.value.*);
             environment.assign(var_name, var_new_val) catch |err| switch (err) {
-                error.NameNotDefined => return self.runtimeError(a.name, "variable with this name is not defined"),
+                error.NameNotDefined => return self.runtimeErr("variable with name '{s}' is not defined", .{var_name}, a.name),
             };
             return var_new_val;
         },
@@ -146,26 +146,25 @@ fn evaluateBinary(
         .concat_strings,
         => {
             const right = try self.evaluate(environment, binary.right.*);
-            const loc: Loc = expression.loc;
             switch (binary.operator) {
-                .not_equal => return .{ .bool = !(try self.isEqual(left, right, loc)) },
-                .equal => return .{ .bool = try self.isEqual(left, right, loc) },
+                .not_equal => return .{ .bool = !(try self.isEqual(left, right, expression.loc)) },
+                .equal => return .{ .bool = try self.isEqual(left, right, expression.loc) },
                 .greater, .greater_or_equal, .less, .less_or_equal, .minus, .plus, .divide, .multiply => |op| {
                     return switch (left) {
                         .number => |l| switch (right) {
                             .number => |r| compareNumbers(l, op, r, false),
-                            else => self.expectedError(binary.right.loc, "'number'", right),
+                            else => self.incompatibleTypesErr(left, right, expression.loc),
                         },
                         .timespan => |l| switch (right) {
                             .timespan => |r| compareNumbers(l, op, r, true),
-                            else => self.expectedError(binary.right.loc, "'timespan'", right),
+                            else => self.incompatibleTypesErr(left, right, expression.loc),
                         },
-                        else => self.expectedError(binary.left.loc, "'number' or 'timespan'", left),
+                        else => self.expectedErr("'number' or 'timespan'", left, binary.left.loc),
                     };
                 },
                 .concat_strings => {
-                    const l: []const u8 = if (left == .string) left.string else return self.expectedError(binary.left.loc, "'string'", left);
-                    const r: []const u8 = if (right == .string) right.string else return self.expectedError(binary.right.loc, "'string'", right);
+                    const l: []const u8 = if (left == .string) left.string else return self.expectedErr("'string'", left, binary.left.loc);
+                    const r: []const u8 = if (right == .string) right.string else return self.expectedErr("'string'", right, binary.right.loc);
 
                     const str: []u8 = try self.allocStr(l.len + r.len);
                     var str_writer: std.Io.Writer = .fixed(str);
@@ -177,11 +176,11 @@ fn evaluateBinary(
             }
         },
         .logic_and, .logic_or => |logic| {
-            const l: bool = if (left == .bool) left.bool else return self.expectedError(binary.left.loc, "'bool'", left);
+            const l: bool = if (left == .bool) left.bool else return self.expectedErr("'bool'", left, binary.left.loc);
             if (l == if (logic == .logic_and) false else if (logic == .logic_or) true else unreachable)
                 return .{ .bool = l };
             const right = try self.evaluate(environment, binary.right.*);
-            const r: bool = if (right == .bool) right.bool else return self.expectedError(binary.right.loc, "'bool'", right);
+            const r: bool = if (right == .bool) right.bool else return self.expectedErr("'bool'", right, binary.right.loc);
             return .{ .bool = r };
         },
     }
@@ -197,38 +196,23 @@ fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ Runt
     return switch (left) {
         .number => |l| switch (right) {
             .number => |r| l == r,
-            .string => self.runtimeError(expr_loc, "can't compare number with string"),
-            .bool => self.runtimeError(expr_loc, "can't compare number with bool"),
-            .timespan => self.runtimeError(expr_loc, "can't compare number with timespan"),
-            .null => self.runtimeError(expr_loc, "can't compare number with null"),
+            else => self.incompatibleTypesErr(left, right, expr_loc),
         },
         .string => |l| switch (right) {
-            .number => self.runtimeError(expr_loc, "can't compare string with number"),
             .string => |r| std.mem.eql(u8, l, r),
-            .bool => self.runtimeError(expr_loc, "can't compare string with bool"),
-            .timespan => self.runtimeError(expr_loc, "can't compare string with timespan"),
-            .null => self.runtimeError(expr_loc, "can't compare string with null"),
+            else => self.incompatibleTypesErr(left, right, expr_loc),
         },
         .bool => |l| switch (right) {
-            .number => self.runtimeError(expr_loc, "can't compare bool with number"),
-            .string => self.runtimeError(expr_loc, "can't compare bool with string"),
             .bool => |r| l == r,
-            .timespan => self.runtimeError(expr_loc, "can't compare bool with timespan"),
-            .null => self.runtimeError(expr_loc, "can't compare bool with null"),
+            else => self.incompatibleTypesErr(left, right, expr_loc),
         },
         .timespan => |t| switch (right) {
-            .number => self.runtimeError(expr_loc, "can't compare timespan with number"),
-            .string => self.runtimeError(expr_loc, "can't compare timespan with string"),
-            .bool => self.runtimeError(expr_loc, "can't compare timespan with bool"),
             .timespan => |r| t == r,
-            .null => self.runtimeError(expr_loc, "can't compare timespan with null"),
+            else => self.incompatibleTypesErr(left, right, expr_loc),
         },
         .null => switch (right) {
-            .number => self.runtimeError(expr_loc, "can't compare null with number"),
-            .string => self.runtimeError(expr_loc, "can't compare null with string"),
-            .bool => self.runtimeError(expr_loc, "can't compare null with bool"),
-            .timespan => self.runtimeError(expr_loc, "can't compare null with timespan"),
             .null => true,
+            else => self.incompatibleTypesErr(left, right, expr_loc),
         },
     };
 }
@@ -247,12 +231,15 @@ fn compareNumbers(left: anytype, op: Expression.Kind.Binary.Operator, right: any
     };
 }
 
-fn runtimeError(self: *Interpreter, loc: Loc, comptime msg: []const u8) error{ RuntimeError, StderrWriteFailed } {
-    try self.report.err(loc, "runtime error: " ++ msg, .{});
+fn runtimeErr(self: *Interpreter, comptime msg: []const u8, fmt: anytype, loc: Loc) error{ RuntimeError, StderrWriteFailed } {
+    try self.report.err(loc, "runtime error: " ++ msg, fmt);
     return error.RuntimeError;
 }
 
-fn expectedError(self: *Interpreter, loc: Loc, exp: []const u8, found: Any) error{ RuntimeError, StderrWriteFailed } {
-    try self.report.err(loc, "runtime error: expected {s}, found '{s}'", .{ exp, @tagName(found) });
-    return error.RuntimeError;
+fn expectedErr(self: *Interpreter, exp: []const u8, found: Any, loc: Loc) error{ RuntimeError, StderrWriteFailed } {
+    return self.runtimeErr("expected {s}, found '{s}'", .{ exp, @tagName(found) }, loc);
+}
+
+fn incompatibleTypesErr(self: *Interpreter, left: Any, right: Any, loc: Loc) error{ RuntimeError, StderrWriteFailed } {
+    return self.runtimeErr("incompatible types: '{s}' and '{s}'", .{ @tagName(left), @tagName(right) }, loc);
 }
