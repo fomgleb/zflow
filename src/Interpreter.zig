@@ -48,7 +48,10 @@ pub fn interpret(self: *Interpreter, statements: []const Statement) error{
 fn execute(self: *Interpreter, environment: *Environment, statement: Statement) Error!void {
     switch (statement.kind) {
         .expression => |e| _ = try self.evaluate(environment, e),
-        .print => |p| self.stdout.print("{f}", .{try self.evaluate(environment, p)}) catch return error.StdoutWriteFailed,
+        .print => |p| {
+            self.stdout.print("{f}", .{try self.evaluate(environment, p)}) catch return error.StdoutWriteFailed;
+            self.stdout.flush() catch return error.StdoutWriteFailed;
+        },
         .variable => |v| {
             const variable_value: ?Any = if (v.value) |val| try self.evaluate(environment, val) else null;
             environment.define(v.name, variable_value) catch |err| switch (err) {
