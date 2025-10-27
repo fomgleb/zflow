@@ -11,14 +11,8 @@ const Coord = struct {
     col: usize,
 };
 
-pub fn parseError(self: *Report, loc: Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
-    self.printError(loc, "parse error: " ++ fmt, args) catch |err| switch (err) {
-        error.WriteFailed => return error.StderrWriteFailed,
-    };
-}
-
-pub fn runtimeError(self: *Report, loc: Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
-    self.printError(loc, "runtime error: " ++ fmt, args) catch |err| switch (err) {
+pub fn err(self: *Report, loc: Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
+    self.printError(loc, fmt, args) catch |e| switch (e) {
         error.WriteFailed => return error.StderrWriteFailed,
     };
 }
@@ -34,6 +28,7 @@ fn printError(self: *Report, loc: Loc, comptime fmt: []const u8, args: anytype) 
     for (0..loc.end - loc.start) |_|
         try self.stderr.writeByte('~');
     try self.stderr.writeAll("\n\n");
+    try self.stderr.flush();
 }
 
 fn printLocation(self: *Report, loc: Loc) error{WriteFailed}!void {

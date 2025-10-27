@@ -25,9 +25,8 @@ pub fn init(allocator: std.mem.Allocator, src: [:0]const u8, stdout: *std.Io.Wri
 }
 
 pub fn deinit(self: *Interpreter) void {
-    for (self.allocated_strs.items) |str| {
+    for (self.allocated_strs.items) |str|
         self.allocator.free(str);
-    }
     self.allocated_strs.deinit(self.allocator);
 }
 
@@ -82,21 +81,11 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
         .grouping => |g| return self.evaluate(environment, g.*),
         .literal => |l| return l,
         .unary => |u| {
-            const right = try self.evaluate(environment, u.right.*);
-            switch (u.operator) {
-                .negation => {
-                    return if (right == .number)
-                        .{ .number = -right.number }
-                    else
-                        self.expectedError(u.right.loc, "number", right);
-                },
-                .logical_not => {
-                    return if (right == .bool)
-                        .{ .bool = !right.bool }
-                    else
-                        self.expectedError(u.right.loc, "bool", right);
-                },
-            }
+            const r: Any = try self.evaluate(environment, u.right.*);
+            return switch (u.operator) {
+                .negation => if (r == .number) .{ .number = -r.number } else self.expectedError(u.right.loc, "'number'", r),
+                .logical_not => if (r == .bool) .{ .bool = !r.bool } else self.expectedError(u.right.loc, "'bool'", r),
+            };
         },
         .variable_name => |n| {
             const var_name: []const u8 = self.src[n.start..n.end];
@@ -142,8 +131,8 @@ fn evaluateBinary(
                 .not_equal => return .{ .bool = !(try self.isEqual(left, right, loc)) },
                 .equal => return .{ .bool = try self.isEqual(left, right, loc) },
                 .greater, .greater_or_equal, .less, .less_or_equal, .minus, .plus, .divide, .multiply => |op| {
-                    const l: f64 = if (left == .number) left.number else return self.expectedError(binary.left.loc, "number", left);
-                    const r: f64 = if (right == .number) right.number else return self.expectedError(binary.right.loc, "number", right);
+                    const l: f64 = if (left == .number) left.number else return self.expectedError(binary.left.loc, "'number'", left);
+                    const r: f64 = if (right == .number) right.number else return self.expectedError(binary.right.loc, "'number'", right);
                     return switch (op) {
                         .greater => .{ .bool = l > r },
                         .greater_or_equal => .{ .bool = l >= r },
@@ -157,8 +146,8 @@ fn evaluateBinary(
                     };
                 },
                 .concat_strings => {
-                    const l: []const u8 = if (left == .string) left.string else return self.expectedError(binary.left.loc, "string", left);
-                    const r: []const u8 = if (right == .string) right.string else return self.expectedError(binary.right.loc, "string", right);
+                    const l: []const u8 = if (left == .string) left.string else return self.expectedError(binary.left.loc, "'string'", left);
+                    const r: []const u8 = if (right == .string) right.string else return self.expectedError(binary.right.loc, "'string'", right);
 
                     const str: []u8 = try self.allocStr(l.len + r.len);
                     var str_writer: std.Io.Writer = .fixed(str);
@@ -170,11 +159,11 @@ fn evaluateBinary(
             }
         },
         .logic_and, .logic_or => |logic| {
-            const l: bool = if (left == .bool) left.bool else return self.expectedError(binary.left.loc, "bool", left);
+            const l: bool = if (left == .bool) left.bool else return self.expectedError(binary.left.loc, "'bool'", left);
             if (l == if (logic == .logic_and) false else if (logic == .logic_or) true else unreachable)
                 return .{ .bool = l };
             const right = try self.evaluate(environment, binary.right.*);
-            const r: bool = if (right == .bool) right.bool else return self.expectedError(binary.right.loc, "bool", right);
+            const r: bool = if (right == .bool) right.bool else return self.expectedError(binary.right.loc, "'bool'", right);
             return .{ .bool = r };
         },
     }
@@ -216,11 +205,11 @@ fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ Runt
 }
 
 fn runtimeError(self: *Interpreter, loc: Loc, comptime msg: []const u8) error{ RuntimeError, StderrWriteFailed } {
-    try self.report.runtimeError(loc, msg, .{});
+    try self.report.err(loc, "runtime error: " ++ msg, .{});
     return error.RuntimeError;
 }
 
 fn expectedError(self: *Interpreter, loc: Loc, exp: []const u8, found: Any) error{ RuntimeError, StderrWriteFailed } {
-    try self.report.runtimeError(loc, "expected '{s}', found '{s}'", .{ exp, @tagName(found) });
+    try self.report.err(loc, "runtime error: expected {s}, found '{s}'", .{ exp, @tagName(found) });
     return error.RuntimeError;
 }

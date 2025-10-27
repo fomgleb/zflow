@@ -295,7 +295,7 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!Token {
     result.loc.end = self.index;
 
     if (result.tag == .invalid)
-        try self.report.parseError(result.loc, "unexpected token: '{s}'", .{self.source[result.loc.start..result.loc.end]});
+        try self.report.err(result.loc, "tokenize error: unexpected token: '{s}'", .{self.source[result.loc.start..result.loc.end]});
 
     return result;
 }

@@ -347,7 +347,7 @@ fn expected(self: *Parser, msg: []const u8) error{ ParseError, StderrWriteFailed
 }
 
 fn parseError(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: anytype) error{ ParseError, StderrWriteFailed } {
-    try self.report.parseError(loc, fmt, args);
+    try self.report.err(loc, "parse error: " ++ fmt, args);
     self.had_error = true;
     return error.ParseError;
 }
