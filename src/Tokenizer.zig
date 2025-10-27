@@ -30,6 +30,7 @@ const State = enum {
     string_literal,
     integer_literal,
     float_literal,
+    timespan_literal,
     bang,
     equal,
     less,
@@ -68,6 +69,7 @@ pub const Token = struct {
         identifier,
         string_literal,
         number_literal,
+        timespan_literal,
         false,
         true,
         null,
@@ -90,6 +92,10 @@ pub const Token = struct {
     pub const Loc = struct {
         start: usize,
         end: usize,
+
+        pub fn init(start: usize, end: usize) Loc {
+            return .{ .start = start, .end = end };
+        }
     };
 };
 
@@ -218,6 +224,7 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!Token {
             switch (self.source[self.index]) {
                 '0'...'9' => continue :state .integer_literal,
                 '.' => continue :state .float_literal,
+                'd', 'h', 's', 'm', 'u', 'n' => continue :state .timespan_literal,
                 ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', 0 => result.tag = .number_literal,
                 else => continue :state .invalid,
             }
@@ -229,6 +236,31 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!Token {
                 ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', 0 => result.tag = .number_literal,
                 else => continue :state .invalid,
             }
+        },
+        .timespan_literal => switch (self.source[self.index]) {
+            'd', 'h', 's' => switch (self.take()) {
+                'a'...'z', 'A'...'Z', '1'...'9', '_' => {
+                    try self.expected("end of timespan literal");
+                    continue :state .invalid;
+                },
+                else => result.tag = .timespan_literal,
+            },
+            'm' => switch (self.take()) {
+                's' => continue :state .timespan_literal,
+                'a'...'r', 't'...'z', 'A'...'Z', '0'...'9', '_' => {
+                    try self.expected("'s' or end of timespan literal");
+                    continue :state .invalid;
+                },
+                else => result.tag = .timespan_literal,
+            },
+            'u', 'n' => switch (self.take()) {
+                's' => continue :state .timespan_literal,
+                else => {
+                    try self.expected("'s'");
+                    continue :state .invalid;
+                },
+            },
+            else => {},
         },
         .bang => {
             self.index += 1;
@@ -298,4 +330,14 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!Token {
         try self.report.err(result.loc, "tokenize error: unexpected token: '{s}'", .{self.source[result.loc.start..result.loc.end]});
 
     return result;
+}
+
+fn take(self: *Tokenizer) u8 {
+    self.index += 1;
+    return self.source[self.index];
+}
+
+fn expected(self: *Tokenizer, msg: []const u8) error{StderrWriteFailed}!void {
+    const found: []const u8 = if (self.index == self.source.len) "End Of File" else @ptrCast(&self.source[self.index]);
+    return self.report.err(.init(self.index, self.index + 1), "tokenize error: expected {s}, found '{s}'", .{ msg, found });
 }

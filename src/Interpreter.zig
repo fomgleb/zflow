@@ -134,18 +134,16 @@ fn evaluateBinary(
                 .not_equal => return .{ .bool = !(try self.isEqual(left, right, loc)) },
                 .equal => return .{ .bool = try self.isEqual(left, right, loc) },
                 .greater, .greater_or_equal, .less, .less_or_equal, .minus, .plus, .divide, .multiply => |op| {
-                    const l: f64 = if (left == .number) left.number else return self.expectedError(binary.left.loc, "'number'", left);
-                    const r: f64 = if (right == .number) right.number else return self.expectedError(binary.right.loc, "'number'", right);
-                    return switch (op) {
-                        .greater => .{ .bool = l > r },
-                        .greater_or_equal => .{ .bool = l >= r },
-                        .less => .{ .bool = l < r },
-                        .less_or_equal => .{ .bool = l <= r },
-                        .minus => .{ .number = l - r },
-                        .plus => .{ .number = l + r },
-                        .divide => .{ .number = l / r },
-                        .multiply => .{ .number = l * r },
-                        else => unreachable,
+                    return switch (left) {
+                        .number => |l| switch (right) {
+                            .number => |r| compareNumbers(l, op, r, false),
+                            else => self.expectedError(binary.right.loc, "'number'", right),
+                        },
+                        .timespan => |l| switch (right) {
+                            .timespan => |r| compareNumbers(l, op, r, true),
+                            else => self.expectedError(binary.right.loc, "'timespan'", right),
+                        },
+                        else => self.expectedError(binary.left.loc, "'number' or 'timespan'", left),
                     };
                 },
                 .concat_strings => {
@@ -184,26 +182,51 @@ fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ Runt
             .number => |r| l == r,
             .string => self.runtimeError(expr_loc, "can't compare number with string"),
             .bool => self.runtimeError(expr_loc, "can't compare number with bool"),
+            .timespan => self.runtimeError(expr_loc, "can't compare number with timespan"),
             .null => self.runtimeError(expr_loc, "can't compare number with null"),
         },
         .string => |l| switch (right) {
             .number => self.runtimeError(expr_loc, "can't compare string with number"),
             .string => |r| std.mem.eql(u8, l, r),
             .bool => self.runtimeError(expr_loc, "can't compare string with bool"),
+            .timespan => self.runtimeError(expr_loc, "can't compare string with timespan"),
             .null => self.runtimeError(expr_loc, "can't compare string with null"),
         },
         .bool => |l| switch (right) {
             .number => self.runtimeError(expr_loc, "can't compare bool with number"),
             .string => self.runtimeError(expr_loc, "can't compare bool with string"),
             .bool => |r| l == r,
+            .timespan => self.runtimeError(expr_loc, "can't compare bool with timespan"),
             .null => self.runtimeError(expr_loc, "can't compare bool with null"),
+        },
+        .timespan => |t| switch (right) {
+            .number => self.runtimeError(expr_loc, "can't compare timespan with number"),
+            .string => self.runtimeError(expr_loc, "can't compare timespan with string"),
+            .bool => self.runtimeError(expr_loc, "can't compare timespan with bool"),
+            .timespan => |r| t == r,
+            .null => self.runtimeError(expr_loc, "can't compare timespan with null"),
         },
         .null => switch (right) {
             .number => self.runtimeError(expr_loc, "can't compare null with number"),
             .string => self.runtimeError(expr_loc, "can't compare null with string"),
             .bool => self.runtimeError(expr_loc, "can't compare null with bool"),
+            .timespan => self.runtimeError(expr_loc, "can't compare null with timespan"),
             .null => true,
         },
+    };
+}
+
+fn compareNumbers(left: anytype, op: Expression.Kind.Binary.Operator, right: anytype, comptime is_timespan: bool) Any {
+    return switch (op) {
+        .greater => .{ .bool = left > right },
+        .greater_or_equal => .{ .bool = left >= right },
+        .less => .{ .bool = left < right },
+        .less_or_equal => .{ .bool = left <= right },
+        .minus => if (is_timespan) .{ .timespan = left - right } else .{ .number = left - right },
+        .plus => if (is_timespan) .{ .timespan = left + right } else .{ .number = left + right },
+        .divide => if (is_timespan) .{ .timespan = left / right } else .{ .number = left / right },
+        .multiply => if (is_timespan) .{ .timespan = left * right } else .{ .number = left * right },
+        else => unreachable,
     };
 }
 

@@ -250,7 +250,7 @@ fn unary(self: *Parser) Error!Expression {
 }
 
 /// Returns expression:
-/// NUMBER | STRING | "true" | "false" | "null" | "(" expression ")" | IDENTIFIER.
+/// NUMBER | STRING | TIMESPAN | "true" | "false" | "null" | "(" expression ")" | IDENTIFIER.
 fn primary(self: *Parser) Error!Expression {
     switch (self.tokens[self.index].tag) {
         .false, .true => |b| {
@@ -273,6 +273,11 @@ fn primary(self: *Parser) Error!Expression {
             const loc: Token.Loc = self.tokens[self.index].loc;
             self.index += 1;
             return .{ .loc = loc, .kind = .{ .literal = .{ .string = self.source[loc.start + 1 .. loc.end - 1] } } };
+        },
+        .timespan_literal => {
+            const loc: Token.Loc = self.tokens[self.index].loc;
+            self.index += 1;
+            return .{ .loc = loc, .kind = .{ .literal = .{ .timespan = parseTimespanLiteral(self.source[loc.start..loc.end]) } } };
         },
         .left_paren => {
             const start_pos: usize = self.tokens[self.index].loc.start;
@@ -340,6 +345,25 @@ fn binary(
     return left;
 }
 
+fn parseTimespanLiteral(str: []const u8) u64 {
+    const suffix_start_idx: usize = blk: for (str, 0..) |char, i| switch (char) {
+        'd', 'h', 'm', 's', 'u', 'n' => break :blk i,
+        else => continue,
+    } else unreachable;
+    const number: u64 = std.fmt.parseUnsigned(u64, str[0..suffix_start_idx], 10) catch unreachable;
+    const multiplier: u64 = blk: switch (str[suffix_start_idx]) {
+        'd' => break :blk std.time.ns_per_day,
+        'h' => break :blk std.time.ns_per_hour,
+        'm' => break :blk if (suffix_start_idx + 1 == str.len) std.time.ns_per_min else std.time.ns_per_ms,
+        's' => break :blk std.time.ns_per_s,
+        'u' => break :blk std.time.ns_per_us,
+        'n' => break :blk 1,
+        else => unreachable,
+    };
+    const timespan: u64 = number * multiplier;
+    return timespan;
+}
+
 fn expected(self: *Parser, msg: []const u8) error{ ParseError, StderrWriteFailed } {
     const loc: Token.Loc = self.tokens[self.index].loc;
     const found: []const u8 = if (loc.start == self.source.len) "End Of File" else self.source[loc.start..loc.end];
@@ -350,4 +374,30 @@ fn parseError(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: any
     try self.report.err(loc, "parse error: " ++ fmt, args);
     self.had_error = true;
     return error.ParseError;
+}
+
+test parseTimespanLiteral {
+    try std.testing.expectEqual(1, parseTimespanLiteral("1ns"));
+    try std.testing.expectEqual(std.time.ns_per_us, parseTimespanLiteral("1us"));
+    try std.testing.expectEqual(std.time.ns_per_ms, parseTimespanLiteral("1ms"));
+    try std.testing.expectEqual(std.time.ns_per_s, parseTimespanLiteral("1s"));
+    try std.testing.expectEqual(std.time.ns_per_min, parseTimespanLiteral("1m"));
+    try std.testing.expectEqual(std.time.ns_per_hour, parseTimespanLiteral("1h"));
+    try std.testing.expectEqual(std.time.ns_per_day, parseTimespanLiteral("1d"));
+
+    try std.testing.expectEqual(7895481, parseTimespanLiteral("7895481ns"));
+    try std.testing.expectEqual(23458972 * std.time.ns_per_us, parseTimespanLiteral("23458972us"));
+    try std.testing.expectEqual(980765 * std.time.ns_per_ms, parseTimespanLiteral("980765ms"));
+    try std.testing.expectEqual(978234 * std.time.ns_per_s, parseTimespanLiteral("978234s"));
+    try std.testing.expectEqual(98567 * std.time.ns_per_min, parseTimespanLiteral("098567m"));
+    try std.testing.expectEqual(908765 * std.time.ns_per_hour, parseTimespanLiteral("908765h"));
+    try std.testing.expectEqual(435 * std.time.ns_per_day, parseTimespanLiteral("00435d"));
+
+    try std.testing.expectEqual(0, parseTimespanLiteral("0ns"));
+    try std.testing.expectEqual(0, parseTimespanLiteral("0us"));
+    try std.testing.expectEqual(0, parseTimespanLiteral("0ms"));
+    try std.testing.expectEqual(0, parseTimespanLiteral("0s"));
+    try std.testing.expectEqual(0, parseTimespanLiteral("0m"));
+    try std.testing.expectEqual(0, parseTimespanLiteral("0h"));
+    try std.testing.expectEqual(0, parseTimespanLiteral("0d"));
 }
