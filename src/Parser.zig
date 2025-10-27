@@ -28,7 +28,7 @@ pub fn init(arena_allocator: std.mem.Allocator, source: [:0]const u8, tokens: []
 pub fn parseLeaky(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const Statement {
     var statements: std.ArrayList(Statement) = .empty;
     while (self.index != self.tokens.len and self.tokens[self.index].tag != .eof) {
-        const stmt: Statement = self.declaration() catch |err| switch (err) {
+        const stmt: Statement = self.onlyTopLevel() catch |err| switch (err) {
             error.ParseError => {
                 self.index += 1;
                 while (self.index < self.tokens.len) : (self.index += 1)
@@ -44,6 +44,36 @@ pub fn parseLeaky(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const
         try statements.append(self.arena_allocator, stmt);
     }
     return statements.items;
+}
+
+fn onlyTopLevel(self: *Parser) Error!Statement {
+    return try switch (self.tokens[self.index].tag) {
+        .keyword_task => self.intervalTaskDeclaration(),
+        else => self.declaration(),
+    };
+}
+
+// TODO: interval event should be a part of standard library.
+/// Produces statement: "task" STRING "on" "interval" TIMESPAN block.
+fn intervalTaskDeclaration(self: *Parser) Error!Statement {
+    const loc_start: usize = self.tokens[self.index].loc.start;
+    self.index += 1; // Skip 'task' keyword.
+    const task_name: []const u8 = blk: switch (self.tokens[self.index].tag) {
+        .string_literal => break :blk self.source[self.tokens[self.index].loc.start..self.tokens[self.index].loc.end],
+        else => return self.expected("'string'"),
+    };
+    self.index += 1; // Skip task name.
+    if (self.tokens[self.index].tag != .keyword_on) return self.expected("'on' keyword");
+    self.index += 1; // Skip 'on' keyword.
+    if (self.tokens[self.index].tag != .keyword_interval) return self.expected("'interval' keyword");
+    self.index += 1; // Skip 'interval' keyword.
+    const interval: Expression = try self.expression();
+    if (self.tokens[self.index].tag != .open_brace) return self.expected("'{'");
+    const blk: Statement = try self.block();
+    return .{
+        .loc = .{ .start = loc_start, .end = blk.loc.end },
+        .kind = .{ .interval_task = .{ .name = task_name, .interval = interval, .block = blk.kind.block } },
+    };
 }
 
 /// Returns a statement: variableDeclaration | statement.

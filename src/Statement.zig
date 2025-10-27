@@ -17,5 +17,10 @@ pub const Statement = struct {
             true_branch: *const Statement,
             false_branch: ?*const Statement,
         },
+        interval_task: struct {
+            name: []const u8,
+            interval: Expression,
+            block: std.ArrayList(Statement),
+        },
     },
 };

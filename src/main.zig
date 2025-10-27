@@ -11,7 +11,15 @@ const Report = @import("Report.zig");
 
 const max_keyword_len = 20;
 
+var interrupted_signal: bool = false;
+
 pub fn main() !u8 {
+    if (std.os.linux.sigaction(std.os.linux.SIG.INT, &.{
+        .handler = .{ .handler = onInterruptSignal },
+        .mask = std.os.linux.sigfillset(),
+        .flags = 0,
+    }, null) != 0) return error.SigactionFailed;
+
     var da_state: std.heap.DebugAllocator(.{}) = .init;
     defer if (da_state.deinit() == .leak) @panic("Memory leak detected");
     const allocator: std.mem.Allocator = da_state.allocator();
@@ -65,9 +73,22 @@ pub fn main() !u8 {
     const statements: []const Statement = try parser.parseLeaky();
     if (parser.had_error) return 1;
 
-    var interpreter: Interpreter = .init(arena_allocator, file_content, stdout, &report);
-    defer interpreter.deinit();
+    const tasks_count: usize = blk: {
+        var count: usize = 0;
+        for (tokens) |token| if (token.tag == .keyword_task) {
+            count += 1;
+        };
+        break :blk count;
+    };
+
+    var interpreter: Interpreter = try .init(arena_allocator, file_content, &stdout_buf, &report, tasks_count);
     try interpreter.interpret(statements);
+    defer interpreter.deinit();
+    while (interpreter.interval_tasks.items.len != 0 and !interrupted_signal) std.Thread.sleep(std.time.ns_per_s);
 
     return 0;
+}
+
+fn onInterruptSignal(_: i32) callconv(.c) void {
+    interrupted_signal = true;
 }

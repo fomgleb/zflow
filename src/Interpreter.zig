@@ -5,22 +5,32 @@ const Statement = @import("Statement.zig").Statement;
 const Environment = @import("Environment.zig");
 const Report = @import("Report.zig");
 const Loc = @import("Tokenizer.zig").Token.Loc;
+const IntervalTask = @import("IntervalTask.zig");
+const StoppableThread = @import("zig_kit").StoppableThread;
 const Interpreter = @This();
 
 allocator: std.mem.Allocator,
 allocated_strs: std.ArrayList([]const u8) = .empty,
 src: [:0]const u8,
-stdout: *std.Io.Writer,
+stdout: std.fs.File.Writer,
 report: *Report,
+interval_tasks: std.ArrayList(*StoppableThread) = .empty,
 
-const Error = error{ RuntimeError, StdoutWriteFailed, StderrWriteFailed, OutOfMemory };
+const InterpretError = error{ StdoutWriteFailed, StderrWriteFailed, OutOfMemory } || StoppableThread.StartError;
 
-pub fn init(allocator: std.mem.Allocator, src: [:0]const u8, stdout: *std.Io.Writer, report: *Report) Interpreter {
+pub fn init(
+    allocator: std.mem.Allocator,
+    src: [:0]const u8,
+    stdout_buf: []u8,
+    report: *Report,
+    tasks_count: usize,
+) error{OutOfMemory}!Interpreter {
     return .{
         .allocator = allocator,
-        .stdout = stdout,
-        .report = report,
         .src = src,
+        .stdout = std.fs.File.stdout().writer(stdout_buf),
+        .report = report,
+        .interval_tasks = try .initCapacity(allocator, tasks_count),
     };
 }
 
@@ -28,13 +38,12 @@ pub fn deinit(self: *Interpreter) void {
     for (self.allocated_strs.items) |str|
         self.allocator.free(str);
     self.allocated_strs.deinit(self.allocator);
+    for (self.interval_tasks.items) |*interval_task|
+        interval_task.*.stop();
+    self.interval_tasks.deinit(self.allocator);
 }
 
-pub fn interpret(self: *Interpreter, statements: []const Statement) error{
-    StdoutWriteFailed,
-    StderrWriteFailed,
-    OutOfMemory,
-}!void {
+pub fn interpret(self: *Interpreter, statements: []const Statement) InterpretError!void {
     var environment: Environment = .init(self.allocator, null);
     defer environment.deinit();
 
@@ -45,12 +54,12 @@ pub fn interpret(self: *Interpreter, statements: []const Statement) error{
         };
 }
 
-fn execute(self: *Interpreter, environment: *Environment, statement: Statement) Error!void {
+fn execute(self: *Interpreter, environment: *Environment, statement: Statement) !void {
     switch (statement.kind) {
         .expression => |e| _ = try self.evaluate(environment, e),
         .print => |p| {
-            self.stdout.print("{f}", .{try self.evaluate(environment, p)}) catch return error.StdoutWriteFailed;
-            self.stdout.flush() catch return error.StdoutWriteFailed;
+            self.stdout.interface.print("{f}", .{try self.evaluate(environment, p)}) catch return error.StdoutWriteFailed;
+            self.stdout.interface.flush() catch return error.StdoutWriteFailed;
         },
         .variable => |v| {
             const variable_value: ?Any = if (v.value) |val| try self.evaluate(environment, val) else null;
@@ -75,10 +84,18 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
             else if (stmt.false_branch) |f|
                 try self.execute(environment, f.*);
         },
+        .interval_task => |i| {
+            const interval: u64 = switch (try self.evaluate(environment, i.interval)) {
+                .timespan => |t| t,
+                else => |e| return self.expectedError(i.interval.loc, "'timestamp'", e),
+            };
+            const interval_task_ptr: **StoppableThread = self.interval_tasks.addOneAssumeCapacity();
+            interval_task_ptr.* = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval);
+        },
     }
 }
 
-fn evaluate(self: *Interpreter, environment: *Environment, expression: Expression) Error!Any {
+fn evaluate(self: *Interpreter, environment: *Environment, expression: Expression) !Any {
     switch (expression.kind) {
         .binary => |b| return self.evaluateBinary(environment, b, expression),
         .grouping => |g| return self.evaluate(environment, g.*),
@@ -113,7 +130,7 @@ fn evaluateBinary(
     environment: *Environment,
     binary: Expression.Kind.Binary,
     expression: Expression,
-) Error!Any {
+) (InterpretError || error{RuntimeError})!Any {
     const left = try self.evaluate(environment, binary.left.*);
     switch (binary.operator) {
         .not_equal,
