@@ -22,5 +22,9 @@ pub const Statement = struct {
             interval: Expression,
             block: std.ArrayList(Statement),
         },
+        while_loop: struct {
+            condition: Expression,
+            body: *const Statement,
+        },
     },
 };

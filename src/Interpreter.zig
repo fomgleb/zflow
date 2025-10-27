@@ -75,11 +75,7 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
                 try self.execute(&block_environment, stmt);
         },
         .if_else => |stmt| {
-            const condition: bool = switch (try self.evaluate(environment, stmt.condition)) {
-                .bool => |b| b,
-                else => |e| return self.expectedErr("'bool' in condition", e, stmt.condition.loc),
-            };
-            if (condition)
+            if (try self.evaluateCondition(environment, stmt.condition))
                 try self.execute(environment, stmt.true_branch.*)
             else if (stmt.false_branch) |f|
                 try self.execute(environment, f.*);
@@ -91,6 +87,10 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
             };
             const interval_task_ptr: **StoppableThread = self.interval_tasks.addOneAssumeCapacity();
             interval_task_ptr.* = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval);
+        },
+        .while_loop => |w| {
+            while (try self.evaluateCondition(environment, w.condition))
+                try self.execute(environment, w.body.*);
         },
     }
 }
@@ -184,6 +184,13 @@ fn evaluateBinary(
             return .{ .bool = r };
         },
     }
+}
+
+fn evaluateCondition(self: *Interpreter, environment: *Environment, condition: Expression) !bool {
+    return switch (try self.evaluate(environment, condition)) {
+        .bool => |b| b,
+        else => |e| self.expectedErr("'bool' in condition", e, condition.loc),
+    };
 }
 
 fn allocStr(self: *Interpreter, len: usize) ![]u8 {

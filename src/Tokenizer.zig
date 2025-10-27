@@ -17,6 +17,7 @@ const keywords = std.StaticStringMap(Token.Tag).initComptime(.{
     .{ "else", .keyword_else },
     .{ "and", .keyword_and },
     .{ "or", .keyword_or },
+    .{ "while", .keyword_while },
     .{ "false", .false },
     .{ "true", .true },
     .{ "null", .null },
@@ -84,6 +85,7 @@ pub const Token = struct {
         keyword_else,
         keyword_and,
         keyword_or,
+        keyword_while,
 
         invalid,
         eof,

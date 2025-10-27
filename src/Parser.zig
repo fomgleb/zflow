@@ -117,11 +117,13 @@ fn variableDeclaration(self: *Parser) Error!Statement {
     };
 }
 
-/// Returns a statement: printStatement | ifStatement | block | expressionStatement.
+/// Produces statement:
+/// printStatement | ifStatement | block | whileStatement | expressionStatement.
 fn statement(self: *Parser) Error!Statement {
     switch (self.tokens[self.index].tag) {
         .keyword_print => return try self.printStatement(),
         .keyword_if => return try self.ifStatement(),
+        .keyword_while => return try self.whileStatement(),
         .open_brace => return try self.block(),
         else => return self.expressionStatement(),
     }
@@ -162,6 +164,19 @@ fn ifStatement(self: *Parser) Error!Statement {
     return .{
         .loc = .{ .start = loc_start, .end = if (false_branch) |b| b.loc.end else true_branch.loc.end },
         .kind = .{ .if_else = .{ .condition = condition, .true_branch = true_branch_ptr, .false_branch = false_branch_ptr } },
+    };
+}
+
+/// Produces statement: "while" expression statement.
+fn whileStatement(self: *Parser) Error!Statement {
+    const loc_start: usize = self.take().loc.start;
+    const condition: Expression = try self.expression();
+    const stmt: Statement = try self.statement();
+    const stmt_ptr: *Statement = try self.arena_allocator.create(Statement);
+    stmt_ptr.* = stmt;
+    return .{
+        .loc = .{ .start = loc_start, .end = stmt.loc.end },
+        .kind = .{ .while_loop = .{ .condition = condition, .body = stmt_ptr } },
     };
 }
 
@@ -392,6 +407,11 @@ fn parseTimespanLiteral(str: []const u8) u64 {
     };
     const timespan: u64 = number * multiplier;
     return timespan;
+}
+
+fn take(self: *Parser) Token {
+    defer self.index += 1;
+    return self.tokens[self.index];
 }
 
 fn expected(self: *Parser, msg: []const u8) error{ ParseError, StderrWriteFailed } {
