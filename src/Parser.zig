@@ -56,22 +56,18 @@ fn onlyTopLevel(self: *Parser) Error!Statement {
 // TODO: interval event should be a part of standard library.
 /// Produces statement: "task" STRING "on" "interval" TIMESPAN block.
 fn intervalTaskDeclaration(self: *Parser) Error!Statement {
-    const loc_start: usize = self.tokens[self.index].loc.start;
-    self.index += 1; // Skip 'task' keyword.
-    const task_name: []const u8 = blk: switch (self.tokens[self.index].tag) {
-        .string_literal => break :blk self.source[self.tokens[self.index].loc.start..self.tokens[self.index].loc.end],
-        else => return self.expected("'string'"),
+    const task_keyword_start_pos: usize = self.take().loc.start;
+    const task_name: []const u8 = blk: switch (self.take().tag) {
+        .string_literal => break :blk self.source[self.peekPrev().loc.start..self.peekPrev().loc.end],
+        else => return self.expected("'string'", self.peekPrev().loc),
     };
-    self.index += 1; // Skip task name.
-    if (self.tokens[self.index].tag != .keyword_on) return self.expected("'on' keyword");
-    self.index += 1; // Skip 'on' keyword.
-    if (self.tokens[self.index].tag != .keyword_interval) return self.expected("'interval' keyword");
-    self.index += 1; // Skip 'interval' keyword.
+    if (self.take().tag != .keyword_on) return self.expected("'on' keyword", self.peekPrev().loc);
+    if (self.take().tag != .keyword_interval) return self.expected("'interval' keyword", self.peekPrev().loc);
     const interval: Expression = try self.expression();
-    if (self.tokens[self.index].tag != .open_brace) return self.expected("'{'");
+    if (self.peek().tag != .open_brace) return self.expected("'{'", self.peek().loc);
     const blk: Statement = try self.block();
     return .{
-        .loc = .{ .start = loc_start, .end = blk.loc.end },
+        .loc = .{ .start = task_keyword_start_pos, .end = blk.loc.end },
         .kind = .{ .interval_task = .{ .name = task_name, .interval = interval, .block = blk.kind.block } },
     };
 }
@@ -86,15 +82,12 @@ fn declaration(self: *Parser) Error!Statement {
 
 /// Returns a statement: "var" IDENTIFIER ( "=" expression )? ";".
 fn variableDeclaration(self: *Parser) Error!Statement {
-    const start_pos: usize = self.tokens[self.index].loc.start;
-    self.index += 1;
+    const var_keyword_start_pos: usize = self.take().loc.start;
 
-    const token: Token = self.tokens[self.index];
-    const variable_name: []const u8 = switch (token.tag) {
-        .identifier => self.source[token.loc.start..token.loc.end],
-        else => return self.expected("identifier"),
+    const variable_name: []const u8 = switch (self.take().tag) {
+        .identifier => self.source[self.peekPrev().loc.start..self.peekPrev().loc.end],
+        else => return self.expected("identifier", self.peekPrev().loc),
     };
-    self.index += 1;
 
     const variable_value: ?Expression = blk: {
         if (self.tokens[self.index].tag == .equal) {
@@ -103,13 +96,11 @@ fn variableDeclaration(self: *Parser) Error!Statement {
         } else break :blk null;
     };
 
-    if (self.tokens[self.index].tag != .semicolon)
-        return self.expected("';' after variable declaration");
-    const end_pos: usize = self.tokens[self.index].loc.end;
-    self.index += 1;
+    if (self.take().tag != .semicolon)
+        return self.expected("';' after variable declaration", self.peekPrev().loc);
 
     return .{
-        .loc = .{ .start = start_pos, .end = end_pos },
+        .loc = .{ .start = var_keyword_start_pos, .end = self.peekPrev().loc.end },
         .kind = .{ .variable = .{
             .name = variable_name,
             .value = variable_value,
@@ -120,7 +111,7 @@ fn variableDeclaration(self: *Parser) Error!Statement {
 /// Produces statement:
 /// printStatement | ifStatement | block | whileStatement | expressionStatement.
 fn statement(self: *Parser) Error!Statement {
-    switch (self.tokens[self.index].tag) {
+    switch (self.peek().tag) {
         .keyword_print => return try self.printStatement(),
         .keyword_if => return try self.ifStatement(),
         .keyword_while => return try self.whileStatement(),
@@ -131,23 +122,22 @@ fn statement(self: *Parser) Error!Statement {
 
 /// Returns a statement: expression ";".
 fn printStatement(self: *Parser) Error!Statement {
-    const start_pos: usize = self.tokens[self.index].loc.start;
-    self.index += 1; // Skip 'print' keyword.
+    const print_keyword_start_pos: usize = self.take().loc.start;
     const print_input: Expression = try self.expression();
-    if (self.tokens[self.index].tag != .semicolon)
-        return self.expected("';' after expression");
-    const end_pos: usize = self.tokens[self.index].loc.end;
-    self.index += 1;
-    return .{ .loc = .{ .start = start_pos, .end = end_pos }, .kind = .{ .print = print_input } };
+    if (self.take().tag != .semicolon)
+        return self.expected("';' after expression", self.peekPrev().loc);
+    return .{
+        .loc = .{ .start = print_keyword_start_pos, .end = self.peekPrev().loc.end },
+        .kind = .{ .print = print_input },
+    };
 }
 
 /// Produces statement: "if" expression statement ( "else" statement )?.
 fn ifStatement(self: *Parser) Error!Statement {
-    const loc_start: usize = self.tokens[self.index].loc.end;
-    self.index += 1; // Skip 'if' keyword.
+    const if_keyword_start: usize = self.take().loc.start;
     const condition: Expression = try self.expression();
     const true_branch: Statement = try self.statement();
-    const false_branch: ?Statement = blk: switch (self.tokens[self.index].tag) {
+    const false_branch: ?Statement = blk: switch (self.peek().tag) {
         .keyword_else => {
             self.index += 1; // Skip 'else' keyword.
             break :blk try self.statement();
@@ -162,7 +152,7 @@ fn ifStatement(self: *Parser) Error!Statement {
     if (false_branch_ptr) |p| p.* = false_branch.?;
 
     return .{
-        .loc = .{ .start = loc_start, .end = if (false_branch) |b| b.loc.end else true_branch.loc.end },
+        .loc = .{ .start = if_keyword_start, .end = if (false_branch) |b| b.loc.end else true_branch.loc.end },
         .kind = .{ .if_else = .{ .condition = condition, .true_branch = true_branch_ptr, .false_branch = false_branch_ptr } },
     };
 }
@@ -180,7 +170,7 @@ fn whileStatement(self: *Parser) Error!Statement {
     };
 }
 
-// Returns statement: "{" declaration* "}".
+/// Returns statement: "{" declaration* "}".
 fn block(self: *Parser) Error!Statement {
     self.index += 1; // Skip '{'.
     var statements: std.ArrayList(Statement) = .empty;
@@ -189,7 +179,7 @@ fn block(self: *Parser) Error!Statement {
             defer self.index += 1;
             return .{ .loc = self.tokens[self.index].loc, .kind = .{ .block = statements } };
         },
-        .eof => return self.expected("'}' after block"),
+        .eof => return self.expected("'}' after block", self.peek().loc),
         else => {
             try statements.append(self.arena_allocator, try self.declaration());
             continue :blk self.tokens[self.index].tag;
@@ -199,14 +189,11 @@ fn block(self: *Parser) Error!Statement {
 
 /// Returns a statement: expression ";".
 fn expressionStatement(self: *Parser) Error!Statement {
-    const start_pos: usize = self.tokens[self.index].loc.start;
     const expr: Expression = try self.expression();
-    if (self.tokens[self.index].tag != .semicolon)
-        return self.expected("';' after expression");
-    const end_pos: usize = self.tokens[self.index].loc.end;
-    self.index += 1;
+    if (self.take().tag != .semicolon)
+        return self.expected("';' after expression", self.peekPrev().loc);
     return .{
-        .loc = .{ .start = start_pos, .end = end_pos },
+        .loc = .{ .start = expr.loc.start, .end = self.peekPrev().loc.end },
         .kind = .{ .expression = expr },
     };
 }
@@ -271,20 +258,19 @@ fn factor(self: *Parser) Error!Expression {
 fn unary(self: *Parser) Error!Expression {
     switch (self.tokens[self.index].tag) {
         .bang, .minus => {
-            const token: Token = self.tokens[self.index];
-            const operator: Expression.Kind.Unary.Operator = switch (token.tag) {
+            const operator_start_pos: usize = self.take().loc.start;
+            const operator: Expression.Kind.Unary.Operator = switch (self.peekPrev().tag) {
                 .bang => .logical_not,
                 .minus => .negation,
-                else => return self.parseError(self.tokens[self.index].loc, "unknown unary operator", .{}),
+                else => return self.parseError(self.peekPrev().loc, "unknown unary operator", .{}),
             };
-            self.index += 1;
 
             const right: Expression = try self.unary();
             const right_ptr: *Expression = try self.arena_allocator.create(Expression);
             right_ptr.* = right;
 
             return .{
-                .loc = token.loc,
+                .loc = .{ .start = operator_start_pos, .end = right.loc.end },
                 .kind = .{ .unary = .{ .operator = operator, .right = right_ptr } },
             };
         },
@@ -297,58 +283,40 @@ fn unary(self: *Parser) Error!Expression {
 /// Returns expression:
 /// NUMBER | STRING | TIMESPAN | "true" | "false" | "null" | "(" expression ")" | IDENTIFIER.
 fn primary(self: *Parser) Error!Expression {
-    switch (self.tokens[self.index].tag) {
-        .false, .true => |b| {
-            const loc: Token.Loc = self.tokens[self.index].loc;
-            self.index += 1;
-            return .{ .loc = loc, .kind = .{ .literal = .{ .bool = b == .true } } };
-        },
-        .null => {
-            const loc: Token.Loc = self.tokens[self.index].loc;
-            self.index += 1;
-            return .{ .loc = loc, .kind = .{ .literal = .null } };
-        },
+    return switch (self.peek().tag) {
+        .false, .true => |b| .{ .loc = self.take().loc, .kind = .{ .literal = .{ .bool = b == .true } } },
+        .null => .{ .loc = self.take().loc, .kind = .{ .literal = .null } },
         .number_literal => {
-            const loc: Token.Loc = self.tokens[self.index].loc;
-            self.index += 1;
+            const loc: Token.Loc = self.take().loc;
             const number: f64 = std.fmt.parseFloat(f64, self.source[loc.start..loc.end]) catch unreachable;
             return .{ .loc = loc, .kind = .{ .literal = .{ .number = number } } };
         },
         .string_literal => {
-            const loc: Token.Loc = self.tokens[self.index].loc;
-            self.index += 1;
+            const loc: Token.Loc = self.take().loc;
             return .{ .loc = loc, .kind = .{ .literal = .{ .string = self.source[loc.start + 1 .. loc.end - 1] } } };
         },
         .timespan_literal => {
-            const loc: Token.Loc = self.tokens[self.index].loc;
-            self.index += 1;
+            const loc: Token.Loc = self.take().loc;
             return .{ .loc = loc, .kind = .{ .literal = .{ .timespan = parseTimespanLiteral(self.source[loc.start..loc.end]) } } };
         },
         .left_paren => {
-            const start_pos: usize = self.tokens[self.index].loc.start;
-            self.index += 1;
+            const left_paren_start_pos: usize = self.take().loc.start;
             const expr: Expression = try self.expression();
-            if (self.tokens[self.index].tag != .right_paren)
-                return self.expected("')' after expression");
-            const end_pos: usize = self.tokens[self.index].loc.end;
-            self.index += 1;
+            if (self.take().tag != .right_paren)
+                return self.expected("')' after expression", self.peekPrev().loc);
             const expr_ptr: *Expression = try self.arena_allocator.create(Expression);
             expr_ptr.* = expr;
             return .{
-                .loc = .{ .start = start_pos, .end = end_pos },
+                .loc = .{ .start = left_paren_start_pos, .end = self.peekPrev().loc.end },
                 .kind = .{ .grouping = expr_ptr },
             };
         },
         .identifier => {
-            const loc: Token.Loc = self.tokens[self.index].loc;
-            self.index += 1;
-            return .{
-                .loc = loc,
-                .kind = .{ .variable_name = loc },
-            };
+            const loc: Token.Loc = self.take().loc;
+            return .{ .loc = loc, .kind = .{ .variable_name = loc } };
         },
-        else => return self.expected("expression"),
-    }
+        else => return self.expected("expression", self.peek().loc),
+    };
 }
 
 fn binary(
@@ -414,8 +382,15 @@ fn take(self: *Parser) Token {
     return self.tokens[self.index];
 }
 
-fn expected(self: *Parser, msg: []const u8) error{ ParseError, StderrWriteFailed } {
-    const loc: Token.Loc = self.tokens[self.index].loc;
+fn peek(self: Parser) Token {
+    return self.tokens[self.index];
+}
+
+fn peekPrev(self: Parser) Token {
+    return self.tokens[self.index - 1];
+}
+
+fn expected(self: *Parser, msg: []const u8, loc: Token.Loc) error{ ParseError, StderrWriteFailed } {
     const found: []const u8 = if (loc.start == self.source.len) "End Of File" else self.source[loc.start..loc.end];
     return self.parseError(loc, "expected {s}, found '{s}'", .{ msg, found });
 }
