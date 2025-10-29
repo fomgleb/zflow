@@ -109,12 +109,13 @@ fn variableDeclaration(self: *Parser) Error!Statement {
 }
 
 /// Produces statement:
-/// printStatement | ifStatement | block | whileStatement | expressionStatement.
+/// printStatement | ifStatement | whileStatement | forStatement | block | expressionStatement.
 fn statement(self: *Parser) Error!Statement {
     switch (self.peek().tag) {
         .keyword_print => return try self.printStatement(),
         .keyword_if => return try self.ifStatement(),
         .keyword_while => return try self.whileStatement(),
+        .keyword_for => return try self.forStatement(),
         .open_brace => return try self.block(),
         else => return self.expressionStatement(),
     }
@@ -167,6 +168,63 @@ fn whileStatement(self: *Parser) Error!Statement {
     return .{
         .loc = .{ .start = loc_start, .end = stmt.loc.end },
         .kind = .{ .while_loop = .{ .condition = condition, .body = stmt_ptr } },
+    };
+}
+
+/// Produces statement:
+/// "for" "(" (variableDeclaration | expressionStatement | ";") expression? ";" expression? ")" statement.
+fn forStatement(self: *Parser) Error!Statement {
+    const for_keyword_start_pos: usize = self.take().loc.start;
+    if (self.take().tag != .left_paren)
+        return self.expected("'('", self.peekPrev().loc);
+    const initializer: ?Statement = blk: switch (self.peek().tag) {
+        .semicolon => {
+            self.index += 1;
+            break :blk null;
+        },
+        .keyword_var => try self.variableDeclaration(),
+        else => try self.expressionStatement(),
+    };
+    const condition_start_pos: usize = self.peek().loc.start;
+    var condition: ?Expression = blk: switch (self.peek().tag) {
+        .semicolon => break :blk null,
+        else => try self.expression(),
+    };
+    self.index += 1; // Skip ';' after condition.
+    const increment: ?Expression = blk: switch (self.peek().tag) {
+        .semicolon => break :blk null,
+        else => try self.expression(),
+    };
+    if (self.take().tag != .right_paren)
+        return self.expected("')'", self.peekPrev().loc);
+    var body: Statement = try self.statement();
+
+    if (increment) |inc| {
+        var body_and_increment: std.ArrayList(Statement) = try .initCapacity(self.arena_allocator, 2);
+        body_and_increment.appendAssumeCapacity(body);
+        body_and_increment.appendAssumeCapacity(.{ .loc = inc.loc, .kind = .{ .expression = inc } });
+        body.kind = .{ .block = body_and_increment };
+    }
+
+    if (condition == null)
+        condition = .{
+            .loc = .{ .start = condition_start_pos, .end = condition_start_pos + 1 },
+            .kind = .{ .literal = .{ .bool = true } },
+        };
+    const body_ptr: *Statement = try self.arena_allocator.create(Statement);
+    body_ptr.* = body;
+    body.kind = .{ .while_loop = .{ .condition = condition.?, .body = body_ptr } };
+
+    if (initializer) |ini| {
+        var initializer_and_body: std.ArrayList(Statement) = try .initCapacity(self.arena_allocator, 2);
+        initializer_and_body.appendAssumeCapacity(ini);
+        initializer_and_body.appendAssumeCapacity(body);
+        body.kind = .{ .block = initializer_and_body };
+    }
+
+    return .{
+        .loc = .{ .start = for_keyword_start_pos, .end = body.loc.end },
+        .kind = body.kind,
     };
 }
 
