@@ -8,6 +8,7 @@ const Interpreter = @import("Interpreter.zig");
 const Any = @import("Any.zig").Any;
 const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
+const StoppableThread = @import("zig_kit").StoppableThread;
 
 const max_keyword_len = 20;
 
@@ -80,11 +81,14 @@ pub fn main() !u8 {
         };
         break :blk count;
     };
+    var tasks_storage: std.ArrayList(*StoppableThread) = try .initCapacity(allocator, tasks_count);
+    defer tasks_storage.deinit(allocator);
+    defer for (tasks_storage.items) |*task| task.*.stop();
 
-    var interpreter: Interpreter = try .init(arena_allocator, file_content, &stdout_buf, &report, tasks_count);
-    try interpreter.interpret(statements);
+    var interpreter: Interpreter = try .init(arena_allocator, file_content, &stdout_buf, &report);
+    try interpreter.interpret(statements, &tasks_storage);
     defer interpreter.deinit();
-    while (interpreter.interval_tasks.items.len != 0 and !interrupted_signal) std.Thread.sleep(std.time.ns_per_s);
+    while (tasks_storage.items.len != 0 and !interrupted_signal) std.Thread.sleep(std.time.ns_per_s);
 
     return 0;
 }

@@ -40,7 +40,7 @@ fn worker(self: IntervalTask) !void {
 
     const stdout_buf: []u8 = try self.allocator.alloc(u8, 256);
     defer self.allocator.free(stdout_buf);
-    var interpreter: Interpreter = try .init(self.allocator, self.src, stdout_buf, self.report, 0);
+    var interpreter: Interpreter = try .init(self.allocator, self.src, stdout_buf, self.report);
 
     var timer: std.time.Timer = try .start();
     var overdue_time: u64 = 0;
@@ -52,7 +52,7 @@ fn worker(self: IntervalTask) !void {
             continue;
         }
 
-        try interpreter.interpret(self.statements);
+        try interpreter.interpret(self.statements, null);
 
         overdue_time = @intCast(-(@as(i65, self.interval) - @as(i65, timer.lap()) - overdue_time));
     }

@@ -2,11 +2,13 @@
 - Open tui with some `zflow tui` command where you can see registered tasks and if the event is `interval` you can see how much time is left until the task is called.
 
 # TODO
+- Add tasks that can be without an event
 - Add sendNotification builtin function
 - Implement `break` and `continue` for looops
 - Add global scope to tasks
 
 # IN PROGRESS
+- Add `zflow tui <path.zflow>` command that will show a list of all tasks for the file
 
 # DONE
 - Implement loops

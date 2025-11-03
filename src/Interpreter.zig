@@ -14,7 +14,6 @@ allocated_strs: std.ArrayList([]const u8) = .empty,
 src: [:0]const u8,
 stdout: std.fs.File.Writer,
 report: *Report,
-interval_tasks: std.ArrayList(*StoppableThread) = .empty,
 
 const InterpretError = error{ StdoutWriteFailed, StderrWriteFailed, OutOfMemory } || StoppableThread.StartError;
 
@@ -23,14 +22,12 @@ pub fn init(
     src: [:0]const u8,
     stdout_buf: []u8,
     report: *Report,
-    tasks_count: usize,
 ) error{OutOfMemory}!Interpreter {
     return .{
         .allocator = allocator,
         .src = src,
         .stdout = std.fs.File.stdout().writer(stdout_buf),
         .report = report,
-        .interval_tasks = try .initCapacity(allocator, tasks_count),
     };
 }
 
@@ -38,23 +35,29 @@ pub fn deinit(self: *Interpreter) void {
     for (self.allocated_strs.items) |str|
         self.allocator.free(str);
     self.allocated_strs.deinit(self.allocator);
-    for (self.interval_tasks.items) |*interval_task|
-        interval_task.*.stop();
-    self.interval_tasks.deinit(self.allocator);
 }
 
-pub fn interpret(self: *Interpreter, statements: []const Statement) InterpretError!void {
+pub fn interpret(
+    self: *Interpreter,
+    statements: []const Statement,
+    tasks_storage: ?*std.ArrayList(*StoppableThread),
+) InterpretError!void {
     var environment: Environment = .init(self.allocator, null);
     defer environment.deinit();
 
     for (statements) |statement|
-        self.execute(&environment, statement) catch |err| switch (err) {
+        self.execute(&environment, statement, tasks_storage) catch |err| switch (err) {
             error.RuntimeError => return,
             else => |e| return e,
         };
 }
 
-fn execute(self: *Interpreter, environment: *Environment, statement: Statement) !void {
+fn execute(
+    self: *Interpreter,
+    environment: *Environment,
+    statement: Statement,
+    tasks_storage: ?*std.ArrayList(*StoppableThread),
+) !void {
     switch (statement.kind) {
         .expression => |e| _ = try self.evaluate(environment, e),
         .print => |p| {
@@ -72,25 +75,25 @@ fn execute(self: *Interpreter, environment: *Environment, statement: Statement) 
             var block_environment: Environment = .init(self.allocator, environment);
             defer block_environment.deinit();
             for (stmts.items) |stmt|
-                try self.execute(&block_environment, stmt);
+                try self.execute(&block_environment, stmt, null);
         },
         .if_else => |stmt| {
             if (try self.evaluateCondition(environment, stmt.condition))
-                try self.execute(environment, stmt.true_branch.*)
+                try self.execute(environment, stmt.true_branch.*, null)
             else if (stmt.false_branch) |f|
-                try self.execute(environment, f.*);
+                try self.execute(environment, f.*, null);
         },
         .interval_task => |i| {
             const interval: u64 = switch (try self.evaluate(environment, i.interval)) {
                 .timespan => |t| t,
                 else => |e| return self.expectedErr("'timestamp'", e, i.interval.loc),
             };
-            const interval_task_ptr: **StoppableThread = self.interval_tasks.addOneAssumeCapacity();
+            const interval_task_ptr: **StoppableThread = tasks_storage.?.addOneAssumeCapacity();
             interval_task_ptr.* = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval);
         },
         .while_loop => |w| {
             while (try self.evaluateCondition(environment, w.condition))
-                try self.execute(environment, w.body.*);
+                try self.execute(environment, w.body.*, null);
         },
     }
 }
