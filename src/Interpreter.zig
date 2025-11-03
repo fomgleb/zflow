@@ -7,6 +7,7 @@ const Report = @import("Report.zig");
 const Loc = @import("Tokenizer.zig").Token.Loc;
 const IntervalTask = @import("IntervalTask.zig");
 const StoppableThread = @import("zig_kit").StoppableThread;
+const Task = @import("Task.zig");
 const Interpreter = @This();
 
 allocator: std.mem.Allocator,
@@ -40,7 +41,7 @@ pub fn deinit(self: *Interpreter) void {
 pub fn interpret(
     self: *Interpreter,
     statements: []const Statement,
-    tasks_storage: ?*std.ArrayList(*StoppableThread),
+    tasks_storage: ?*std.ArrayList(Task),
 ) InterpretError!void {
     var environment: Environment = .init(self.allocator, null);
     defer environment.deinit();
@@ -56,7 +57,7 @@ fn execute(
     self: *Interpreter,
     environment: *Environment,
     statement: Statement,
-    tasks_storage: ?*std.ArrayList(*StoppableThread),
+    tasks_storage: ?*std.ArrayList(Task),
 ) !void {
     switch (statement.kind) {
         .expression => |e| _ = try self.evaluate(environment, e),
@@ -88,8 +89,11 @@ fn execute(
                 .timespan => |t| t,
                 else => |e| return self.expectedErr("'timestamp'", e, i.interval.loc),
             };
-            const interval_task_ptr: **StoppableThread = tasks_storage.?.addOneAssumeCapacity();
-            interval_task_ptr.* = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval);
+            const interval_task_ptr: *Task = tasks_storage.?.addOneAssumeCapacity();
+            interval_task_ptr.* = .{
+                .name = i.name[1 .. i.name.len - 1],
+                .thread = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval),
+            };
         },
         .while_loop => |w| {
             while (try self.evaluateCondition(environment, w.condition))

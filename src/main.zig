@@ -2,15 +2,11 @@ const std = @import("std");
 const log = std.log;
 const Tokeziner = @import("Tokenizer.zig");
 const Parser = @import("Parser.zig");
-const Expression = @import("Expression.zig").Expression;
 const print = @import("print.zig");
 const Interpreter = @import("Interpreter.zig");
-const Any = @import("Any.zig").Any;
 const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
-const StoppableThread = @import("zig_kit").StoppableThread;
-
-const max_keyword_len = 20;
+const Task = @import("Task.zig");
 
 var interrupted_signal: bool = false;
 
@@ -81,12 +77,14 @@ pub fn main() !u8 {
         };
         break :blk count;
     };
-    var tasks_storage: std.ArrayList(*StoppableThread) = try .initCapacity(allocator, tasks_count);
+    var tasks_storage: std.ArrayList(Task) = try .initCapacity(allocator, tasks_count);
     defer tasks_storage.deinit(allocator);
-    defer for (tasks_storage.items) |*task| task.*.stop();
+    defer for (tasks_storage.items) |*task| task.thread.stop();
 
     var interpreter: Interpreter = try .init(arena_allocator, file_content, &stdout_buf, &report);
     try interpreter.interpret(statements, &tasks_storage);
+    for (tasks_storage.items) |task|
+        std.log.debug("Task name: {s}", .{task.name});
     defer interpreter.deinit();
     while (tasks_storage.items.len != 0 and !interrupted_signal) std.Thread.sleep(std.time.ns_per_s);
 
