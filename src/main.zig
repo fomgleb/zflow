@@ -7,6 +7,7 @@ const Interpreter = @import("Interpreter.zig");
 const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
 const Task = @import("Task.zig");
+const Args = @import("Args.zig");
 
 var interrupted_signal: bool = false;
 
@@ -31,20 +32,10 @@ pub fn main() !u8 {
     const stderr: *std.Io.Writer = &stderr_writer.interface;
     defer stderr.flush() catch {};
 
-    var arg_iterator: std.process.ArgIterator = std.process.args();
-    if (arg_iterator.inner.count > 2) {
-        try stdout.print("Usage: zflow [script]", .{});
-        return 1;
-    }
-    _ = arg_iterator.skip(); // Skip the first argument because it's program name.
-    const file_path: []const u8 = arg_iterator.next() orelse {
-        // TODO: Implement
-        log.err("Interactive mode is not implemented yet", .{});
-        return 1;
-    };
+    const args: Args = try Args.parse(stderr) orelse return 1;
 
     const file_content: [:0]const u8 = blk: {
-        const file: std.fs.File = try std.fs.cwd().openFile(file_path, .{ .mode = .read_only });
+        const file: std.fs.File = try std.fs.cwd().openFile(args.file_path, .{ .mode = .read_only });
         var file_reader_buf: [1024]u8 = undefined;
         var file_reader: std.fs.File.Reader = file.reader(&file_reader_buf);
 
@@ -55,7 +46,7 @@ pub fn main() !u8 {
     };
     defer allocator.free(file_content);
 
-    var report: Report = .{ .src_name = file_path, .src = file_content, .stderr = stderr };
+    var report: Report = .{ .src_name = args.file_path, .src = file_content, .stderr = stderr };
 
     var tokenizer: Tokeziner = .init(file_content, &report);
     const tokens: []const Tokeziner.Token = try tokenizer.getTokens(allocator);
