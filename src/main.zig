@@ -8,6 +8,7 @@ const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
 const Task = @import("Task.zig");
 const Args = @import("Args.zig");
+const vaxis = @import("vaxis");
 
 pub fn main() !u8 {
 
@@ -67,12 +68,118 @@ pub fn main() !u8 {
 
     var interpreter: Interpreter = try .init(allocator, file_content, &stdout_buf, &report);
     try interpreter.interpret(statements, &tasks_storage);
-    for (tasks_storage.items) |task|
-        std.log.debug("Task name: {s}", .{task.name});
     defer interpreter.deinit();
+    if (args.tui_mode)
+        try runTui(allocator, file_content, &report, tasks_storage.items);
     while (tasks_storage.items.len != 0)
         std.Thread.sleep(std.time.ns_per_s);
 
     return 0;
 }
 
+fn runTui(allocator: std.mem.Allocator, src: [:0]const u8, report: *Report, tasks: []const Task) !void {
+    var tty_buf: [1024]u8 = undefined;
+    var tty = try vaxis.Tty.init(&tty_buf);
+    defer tty.deinit();
+    const tty_writer = tty.writer();
+
+    var stdout_buf: [1024]u8 = undefined;
+
+    var vx = try vaxis.init(allocator, .{
+        .kitty_keyboard_flags = .{ .report_events = true },
+    });
+    defer vx.deinit(allocator, tty.writer());
+
+    var loop: vaxis.Loop(union(enum) {
+        key_press: vaxis.Key,
+        winsize: vaxis.Winsize,
+        table_upd,
+    }) = .{ .tty = &tty, .vaxis = &vx };
+    try loop.init();
+    try loop.start();
+    defer loop.stop();
+
+    const active_bg: vaxis.Cell.Color = .{ .rgb = .{ 64, 128, 255 } };
+    const selected_bg: vaxis.Cell.Color = .{ .rgb = .{ 32, 64, 255 } };
+
+    var table: vaxis.widgets.Table.TableContext = .{
+        .active = true,
+        .active_bg = active_bg,
+        .active_fg = .{ .rgb = .{ 0, 0, 0 } },
+        .row_bg_1 = .{ .rgb = .{ 8, 8, 8 } },
+        .selected_bg = selected_bg,
+        .header_names = .{ .custom = &.{"Task"} },
+    };
+    defer if (table.sel_rows) |rows| allocator.free(rows);
+
+    var event_arena = std.heap.ArenaAllocator.init(allocator);
+    defer event_arena.deinit();
+    while (true) {
+        defer _ = event_arena.reset(.retain_capacity);
+        defer tty_writer.flush() catch {};
+        const event = loop.nextEvent();
+
+        switch (event) {
+            .key_press => |key| keyEvt: {
+                // Close the Program.
+                if (key.matches('c', .{ .ctrl = true })) {
+                    break;
+                }
+
+                // Refresh the Screen.
+                if (key.matches('l', .{ .ctrl = true })) {
+                    vx.queueRefresh();
+                    break :keyEvt;
+                }
+
+                // Change Row
+                if (key.matchesAny(&.{ vaxis.Key.up, 'k' }, .{})) table.row -|= 1;
+                if (key.matchesAny(&.{ vaxis.Key.down, 'j' }, .{})) table.row +|= 1;
+
+                // Change Column
+                if (key.matchesAny(&.{ vaxis.Key.left, 'h' }, .{})) table.col -|= 1;
+                if (key.matchesAny(&.{ vaxis.Key.right, 'l' }, .{})) table.col +|= 1;
+
+                // Select/Unselect Row
+                if (key.matches(vaxis.Key.space, .{})) {
+                    const rows = table.sel_rows orelse createRows: {
+                        table.sel_rows = try allocator.alloc(u16, 1);
+                        break :createRows table.sel_rows.?;
+                    };
+                    var rows_list = std.ArrayList(u16).fromOwnedSlice(rows);
+                    for (rows_list.items, 0..) |row, idx| {
+                        if (row != table.row) continue;
+                        _ = rows_list.orderedRemove(idx);
+                        break;
+                    } else try rows_list.append(allocator, table.row);
+                    table.sel_rows = try rows_list.toOwnedSlice(allocator);
+                }
+                if (key.matches(vaxis.Key.enter, .{}) or key.matches('j', .{ .ctrl = true })) {
+                    var interpreter: Interpreter = try .init(allocator, src, &stdout_buf, report);
+                    try interpreter.interpret(tasks[table.row].statements, null);
+                    defer interpreter.deinit();
+                }
+            },
+            .winsize => |ws| try vx.resize(allocator, tty.writer(), ws),
+            else => {},
+        }
+
+        // TODO: What is even this?
+        // loop.postEvent(.table_upd);
+
+        const window: vaxis.Window = vx.window();
+        window.clear();
+
+        const middle_bar = window.child(.{
+            .x_off = 0,
+            .y_off = window.height / 6,
+            .width = window.width,
+            .height = window.height - (window.height / 6 + 1),
+        });
+        if (tasks.len > 0)
+            try vaxis.widgets.Table.drawTable(event_arena.allocator(), middle_bar, tasks, &table);
+
+        // Render.
+        try vx.render(tty_writer);
+    }
+}

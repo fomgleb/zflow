@@ -93,6 +93,7 @@ fn execute(
             interval_task_ptr.* = .{
                 .name = i.name[1 .. i.name.len - 1],
                 .thread = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval),
+                .statements = i.block.items,
             };
         },
         .while_loop => |w| {

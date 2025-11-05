@@ -9,9 +9,9 @@
 - Add global scope to tasks
 
 # IN PROGRESS
-- Add `zflow tui <path.zflow>` command that will show a list of all tasks for the file
 
 # DONE
+- Add `zflow tui <path.zflow>` command that will show a list of all tasks for the file
 - Implement loops
 - Implement `interval` event and parse time span parameter
 - Parse and register tasks
