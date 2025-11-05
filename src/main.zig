@@ -9,14 +9,7 @@ const Report = @import("Report.zig");
 const Task = @import("Task.zig");
 const Args = @import("Args.zig");
 
-var interrupted_signal: bool = false;
-
 pub fn main() !u8 {
-    if (std.os.linux.sigaction(std.os.linux.SIG.INT, &.{
-        .handler = .{ .handler = onInterruptSignal },
-        .mask = std.os.linux.sigfillset(),
-        .flags = 0,
-    }, null) != 0) return error.SigactionFailed;
 
     var da_state: std.heap.DebugAllocator(.{}) = .init;
     defer if (da_state.deinit() == .leak) @panic("Memory leak detected");
@@ -77,11 +70,9 @@ pub fn main() !u8 {
     for (tasks_storage.items) |task|
         std.log.debug("Task name: {s}", .{task.name});
     defer interpreter.deinit();
-    while (tasks_storage.items.len != 0 and !interrupted_signal) std.Thread.sleep(std.time.ns_per_s);
+    while (tasks_storage.items.len != 0)
+        std.Thread.sleep(std.time.ns_per_s);
 
     return 0;
 }
 
-fn onInterruptSignal(_: i32) callconv(.c) void {
-    interrupted_signal = true;
-}
