@@ -11,6 +11,7 @@ pub fn build(b: *Build) void {
 
     const imports = &[_]Module.Import{
         .{ .name = "zig_kit", .module = b.dependency("zig_kit", .{ .target = target, .optimize = optimize }).module("zig_kit") },
+        .{ .name = "vaxis", .module = b.dependency("vaxis", .{ .target = target, .optimize = optimize }).module("vaxis") },
     };
 
     const mod: *Module = b.createModule(.{
@@ -18,7 +19,9 @@ pub fn build(b: *Build) void {
         .target = target,
         .optimize = optimize,
         .imports = imports,
+        .link_libc = true,
     });
+    mod.linkSystemLibrary("libnotify", .{});
 
     const exe: *Step.Compile = b.addExecutable(.{ .name = "zflow", .root_module = mod, .use_llvm = use_llvm });
     b.installArtifact(exe);

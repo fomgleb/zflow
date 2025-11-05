@@ -8,6 +8,12 @@
             .url = "https://codeberg.org/fomgleb/zig-kit/archive/v0.2.3.tar.gz",
             .hash = "zig_kit-0.2.3-VtgwvBImAABcKExJEOJIOD3dXT5FuFEi8ILT1eHXQVUw",
         },
+        // TODO: This repo is not original vaxis, it's fork with fixed `.slice`.
+        // TODO: Change this to `zig fetch --save git+https://github.com/rockorager/libvaxis` when fixed.
+        .vaxis = .{
+            .url = "https://github.com/Grazfather/libvaxis/archive/3d2d0039a94c79333b828d19cc078af2be3bf19d.tar.gz",
+            .hash = "vaxis-0.5.1-BWNV_IcuCQAVtAOYOyWPed_XZnRR5jv3JkkBUvlAFpSK",
+        },
     },
     .paths = .{
         "build.zig",
