@@ -65,7 +65,7 @@ pub fn main() !u8 {
     defer tasks_storage.deinit(allocator);
     defer for (tasks_storage.items) |*task| task.thread.stop();
 
-    var interpreter: Interpreter = try .init(arena_allocator, file_content, &stdout_buf, &report);
+    var interpreter: Interpreter = try .init(allocator, file_content, &stdout_buf, &report);
     try interpreter.interpret(statements, &tasks_storage);
     for (tasks_storage.items) |task|
         std.log.debug("Task name: {s}", .{task.name});
