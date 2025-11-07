@@ -26,5 +26,8 @@ pub const Statement = struct {
             condition: Expression,
             body: *const Statement,
         },
+        terminal: struct {
+            command: Expression,
+        },
     },
 };

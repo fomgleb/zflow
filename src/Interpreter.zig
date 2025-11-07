@@ -16,7 +16,11 @@ src: [:0]const u8,
 stdout: std.fs.File.Writer,
 report: *Report,
 
-const InterpretError = error{ StdoutWriteFailed, StderrWriteFailed, OutOfMemory } || StoppableThread.StartError;
+const InterpretError = error{
+    StdoutWriteFailed,
+    StderrWriteFailed,
+    OutOfMemory,
+} || StoppableThread.StartError || std.process.Child.SpawnError;
 
 pub fn init(
     allocator: std.mem.Allocator,
@@ -99,6 +103,20 @@ fn execute(
         .while_loop => |w| {
             while (try self.evaluateCondition(environment, w.condition))
                 try self.execute(environment, w.body.*, null);
+        },
+        .terminal => |t| {
+            const command: []const u8 = switch (try self.evaluate(environment, t.command)) {
+                .string => |s| try std.mem.concat(
+                    self.allocator,
+                    u8,
+                    &.{ s, "; echo '\nPress Enter to close...'; read" },
+                ),
+                else => |e| return self.expectedErr("'string'", e, t.command.loc),
+            };
+            defer self.allocator.free(command);
+
+            var process: std.process.Child = .init(&.{ "gnome-terminal", "--", "bash", "-c", command }, self.allocator);
+            _ = try process.spawnAndWait();
         },
     }
 }

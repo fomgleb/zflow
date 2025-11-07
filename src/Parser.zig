@@ -109,13 +109,14 @@ fn variableDeclaration(self: *Parser) Error!Statement {
 }
 
 /// Produces statement:
-/// printStatement | ifStatement | whileStatement | forStatement | block | expressionStatement.
+/// printStatement | ifStatement | whileStatement | forStatement | terminalStatement | block | expressionStatement.
 fn statement(self: *Parser) Error!Statement {
     switch (self.peek().tag) {
         .keyword_print => return try self.printStatement(),
         .keyword_if => return try self.ifStatement(),
         .keyword_while => return try self.whileStatement(),
         .keyword_for => return try self.forStatement(),
+        .keyword_terminal => return try self.terminalStatement(),
         .open_brace => return try self.block(),
         else => return self.expressionStatement(),
     }
@@ -225,6 +226,20 @@ fn forStatement(self: *Parser) Error!Statement {
     return .{
         .loc = .{ .start = for_keyword_start_pos, .end = body.loc.end },
         .kind = body.kind,
+    };
+}
+
+/// Produces statement: "terminal" expressionStatement.
+fn terminalStatement(self: *Parser) Error!Statement {
+    const terminal_keyword_start_pos: usize = self.take().loc.start;
+    const command_stmt: Statement = try self.expressionStatement();
+    const command_expr: Expression = switch (command_stmt.kind) {
+        .expression => |e| e,
+        else => return self.expected("expression", command_stmt.loc),
+    };
+    return .{
+        .loc = .{ .start = terminal_keyword_start_pos, .end = command_stmt.loc.end },
+        .kind = .{ .terminal = .{ .command = command_expr } },
     };
 }
 

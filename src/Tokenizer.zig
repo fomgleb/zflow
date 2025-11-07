@@ -7,7 +7,7 @@ index: usize = 0,
 report: *Report,
 was_invalid_token: bool = false,
 
-const keywords = std.StaticStringMap(Token.Tag).initComptime(.{
+const keywords: std.StaticStringMap(Token.Tag) = .initComptime(.{
     .{ "task", .keyword_task },
     .{ "on", .keyword_on },
     .{ "interval", .keyword_interval },
@@ -19,6 +19,7 @@ const keywords = std.StaticStringMap(Token.Tag).initComptime(.{
     .{ "or", .keyword_or },
     .{ "while", .keyword_while },
     .{ "for", .keyword_for },
+    .{ "terminal", .keyword_terminal },
     .{ "false", .false },
     .{ "true", .true },
     .{ "null", .null },
@@ -88,6 +89,7 @@ pub const Token = struct {
         keyword_or,
         keyword_while,
         keyword_for,
+        keyword_terminal,
 
         invalid,
         eof,
