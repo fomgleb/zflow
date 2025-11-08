@@ -50,6 +50,15 @@ pub fn interpret(
     var environment: Environment = .init(self.allocator, null);
     defer environment.deinit();
 
+    environment.define("clock", .{ .func = .{ .args_cnt = 0, .call = struct {
+        fn f(_: Interpreter, _: std.ArrayList(Any)) Any {
+            return .{ .number = @floatFromInt(std.time.milliTimestamp()) };
+        }
+    }.f } }) catch |err| switch (err) {
+        error.NameAlreadyDefined => unreachable,
+        else => |e| return e,
+    };
+
     for (statements) |statement|
         self.execute(&environment, statement, tasks_storage) catch |err| switch (err) {
             error.RuntimeError => return,
