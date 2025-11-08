@@ -151,6 +151,23 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
             };
             return var_new_val;
         },
+        .call => |c| {
+            const fn_call_loc: Loc = .init(c.callee.loc.end, c.callee.loc.end + 1);
+
+            const callee: Any.Func = switch (try self.evaluate(environment, c.callee.*)) {
+                .func => |f| f,
+                else => return self.runtimeErr("only functions can be called", .{}, fn_call_loc),
+            };
+
+            if (callee.args_cnt != c.args.items.len)
+                return self.runtimeErr("expected {} arguments, found {}", .{ callee.args_cnt, c.args.items.len }, fn_call_loc);
+
+            var args: std.ArrayList(Any) = try .initCapacity(self.allocator, c.args.items.len);
+            for (c.args.items) |arg|
+                args.appendAssumeCapacity(try self.evaluate(environment, arg));
+
+            return callee.call(self.*, args);
+        },
     }
 }
 
@@ -244,6 +261,10 @@ fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ Runt
         },
         .timespan => |t| switch (right) {
             .timespan => |r| t == r,
+            else => self.incompatibleTypesErr(left, right, expr_loc),
+        },
+        .func => |f| switch (right) {
+            .func => |r| f.call == r.call,
             else => self.incompatibleTypesErr(left, right, expr_loc),
         },
         .null => switch (right) {

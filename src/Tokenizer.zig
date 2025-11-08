@@ -231,7 +231,7 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!Token {
                 '0'...'9' => continue :state .integer_literal,
                 '.' => continue :state .float_literal,
                 'd', 'h', 's', 'm', 'u', 'n' => continue :state .timespan_literal,
-                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', 0 => result.tag = .number_literal,
+                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', ',', 0 => result.tag = .number_literal,
                 else => continue :state .invalid,
             }
         },
@@ -239,7 +239,7 @@ fn next(self: *Tokenizer) error{StderrWriteFailed}!Token {
             self.index += 1;
             switch (self.source[self.index]) {
                 '0'...'9' => continue :state .float_literal,
-                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', 0 => result.tag = .number_literal,
+                ' ', '\t', '\r', '\n', ')', '*', '/', '-', '+', '=', ';', ',', 0 => result.tag = .number_literal,
                 else => continue :state .invalid,
             }
         },

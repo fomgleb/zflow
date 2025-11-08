@@ -334,7 +334,7 @@ fn factor(self: *Parser) Error!Expression {
     return self.binary(&.{ .divide, .multiply }, unary);
 }
 
-/// Returns expression: ( "!" | "-" ) unary | primary.
+/// Returns expression: ( "!" | "-" ) unary | call.
 fn unary(self: *Parser) Error!Expression {
     switch (self.tokens[self.index].tag) {
         .bang, .minus => {
@@ -357,7 +357,53 @@ fn unary(self: *Parser) Error!Expression {
         else => {},
     }
 
-    return self.primary();
+    return self.call();
+}
+
+/// Produces expression: primary ( "(" arguments? ")" )*.
+fn call(self: *Parser) Error!Expression {
+    var expr: Expression = try self.primary();
+    blk: switch (self.peek().tag) {
+        .left_paren => {
+            self.index += 1; // Skip '('.
+            var args: std.ArrayList(Expression) = .empty;
+            if (self.peek().tag == .right_paren) {
+                self.index += 1; // Skip ')'.
+            } else {
+                args = try self.arguments();
+            }
+
+            const expr_ptr: *Expression = try self.arena_allocator.create(Expression);
+            expr_ptr.* = expr;
+
+            expr = .{
+                .loc = .{ .start = expr.loc.start, .end = self.peekPrev().loc.end },
+                .kind = .{ .call = .{ .callee = expr_ptr, .args = args } },
+            };
+
+            continue :blk self.peek().tag;
+        },
+        else => {},
+    }
+    return expr;
+}
+
+/// Produces expressions: expression ( "," expression )*.
+fn arguments(self: *Parser) Error!std.ArrayList(Expression) {
+    var args: std.ArrayList(Expression) = .empty;
+    while (true) {
+        if (args.items.len >= 255) {
+            try self.printParseErr(self.peekPrev().loc, "Can't have more than 255 arguments", .{});
+            break;
+        }
+        try args.append(self.arena_allocator, try self.expression());
+        switch (self.take().tag) {
+            .comma => continue,
+            .right_paren => break,
+            else => return self.expected("',' or ')'", self.peekPrev().loc),
+        }
+    }
+    return args;
 }
 
 /// Returns expression:
@@ -476,9 +522,13 @@ fn expected(self: *Parser, msg: []const u8, loc: Token.Loc) error{ ParseError, S
 }
 
 fn parseError(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: anytype) error{ ParseError, StderrWriteFailed } {
-    try self.report.err(loc, "parse error: " ++ fmt, args);
+    try self.printParseErr(loc, fmt, args);
     self.had_error = true;
     return error.ParseError;
+}
+
+fn printParseErr(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
+    try self.report.err(loc, "parse error: " ++ fmt, args);
 }
 
 test parseTimespanLiteral {

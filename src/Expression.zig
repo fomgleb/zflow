@@ -1,3 +1,4 @@
+const std = @import("std");
 const Token = @import("Tokenizer.zig").Token;
 const Any = @import("Any.zig").Any;
 
@@ -14,6 +15,10 @@ pub const Expression = struct {
         assignment: struct {
             name: Token.Loc,
             value: *const Expression,
+        },
+        call: struct {
+            callee: *const Expression,
+            args: std.ArrayList(Expression),
         },
 
         pub const Binary = struct {

@@ -3,7 +3,8 @@
 - Open tui with some `zflow tui` command where you can see registered tasks and if the event is `interval` you can see how much time is left until the task is called.
 
 # TODO
-- Add functions
+- Move `Loc` out of `Tokenizer.Token`
+- Rename `Any` -> `Type`
 - Add type checking
 - Add syntax for deleting task from source code. For example `delete` keyword at the end of the task
 - Add "Will be executed at". Cell example: "17:35 (1h11m3s left)"
@@ -18,6 +19,7 @@
 - Add global scope to tasks
 
 # IN PROGRESS
+- Add functions
 
 # DONE
 - Allow task without an event
