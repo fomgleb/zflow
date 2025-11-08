@@ -3,7 +3,16 @@
 - Open tui with some `zflow tui` command where you can see registered tasks and if the event is `interval` you can see how much time is left until the task is called.
 
 # TODO
-- Add tasks that can be without an event
+- Add functions
+- Add type checking
+- Add syntax for deleting task from source code. For example `delete` keyword at the end of the task
+- Add "Will be executed at". Cell example: "17:35 (1h11m3s left)"
+- Move `time` task to standard library, like this: `std.event.time(timestep)`
+- Add `time` keyword. Like `interval` but for `timestep`
+- Add `timestep` type
+- In `tui` mode, stream `stdout` into a section under "Tasks" table
+- Move `interval` task to standard library, like this: `std.event.interval(timespan)`
+- Add syntax for importing standard library, for example: `const std = @import("std");`
 - Add sendNotification builtin function
 - Implement `break` and `continue` for looops
 - Add global scope to tasks
@@ -11,6 +20,7 @@
 # IN PROGRESS
 
 # DONE
+- Allow task without an event
 - Add `terminal` keyword that executes bash string
 - Add `zflow tui <path.zflow>` command that will show a list of all tasks for the file
 - Implement loops

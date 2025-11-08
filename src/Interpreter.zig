@@ -89,10 +89,13 @@ fn execute(
                 try self.execute(environment, f.*, null);
         },
         .interval_task => |i| {
-            const interval: u64 = switch (try self.evaluate(environment, i.interval)) {
-                .timespan => |t| t,
-                else => |e| return self.expectedErr("'timestamp'", e, i.interval.loc),
-            };
+            const interval: u64 = if (i.interval) |non_opt_interval|
+                switch (try self.evaluate(environment, non_opt_interval)) {
+                    .timespan => |t| t,
+                    else => |e| return self.expectedErr("'timestamp'", e, non_opt_interval.loc),
+                }
+            else
+                std.time.ns_per_day * 360 * 100;
             const interval_task_ptr: *Task = tasks_storage.?.addOneAssumeCapacity();
             interval_task_ptr.* = .{
                 .name = i.name[1 .. i.name.len - 1],

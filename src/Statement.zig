@@ -19,7 +19,7 @@ pub const Statement = struct {
         },
         interval_task: struct {
             name: []const u8,
-            interval: Expression,
+            interval: ?Expression,
             block: std.ArrayList(Statement),
         },
         while_loop: struct {

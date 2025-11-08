@@ -54,21 +54,28 @@ fn onlyTopLevel(self: *Parser) Error!Statement {
 }
 
 // TODO: interval event should be a part of standard library.
-/// Produces statement: "task" STRING "on" "interval" TIMESPAN block.
+/// Produces statement: "task" STRING ( "on" "interval" TIMESPAN )? block.
 fn intervalTaskDeclaration(self: *Parser) Error!Statement {
     const task_keyword_start_pos: usize = self.take().loc.start;
     const task_name: []const u8 = blk: switch (self.take().tag) {
         .string_literal => break :blk self.source[self.peekPrev().loc.start..self.peekPrev().loc.end],
         else => return self.expected("'string'", self.peekPrev().loc),
     };
-    if (self.take().tag != .keyword_on) return self.expected("'on' keyword", self.peekPrev().loc);
-    if (self.take().tag != .keyword_interval) return self.expected("'interval' keyword", self.peekPrev().loc);
-    const interval: Expression = try self.expression();
-    if (self.peek().tag != .open_brace) return self.expected("'{'", self.peek().loc);
+    const interval_opt: ?Expression = blk: switch (self.peek().tag) {
+        .keyword_on => {
+            self.index += 1; // Skip `on` keyword.
+            if (self.take().tag != .keyword_interval) return self.expected("'interval' keyword", self.peekPrev().loc);
+            const interval: Expression = try self.expression();
+            if (self.peek().tag != .open_brace) return self.expected("'{'", self.peek().loc);
+            break :blk interval;
+        },
+        .open_brace => break :blk null,
+        else => return self.expected("'{' or 'on'", self.peek().loc),
+    };
     const blk: Statement = try self.block();
     return .{
         .loc = .{ .start = task_keyword_start_pos, .end = blk.loc.end },
-        .kind = .{ .interval_task = .{ .name = task_name, .interval = interval, .block = blk.kind.block } },
+        .kind = .{ .interval_task = .{ .name = task_name, .interval = interval_opt, .block = blk.kind.block } },
     };
 }
 
