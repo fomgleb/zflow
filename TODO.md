@@ -4,7 +4,6 @@
 
 # TODO
 - Add `return` statement
-- Rename `Environment` -> `Env`
 - Add type checking
 - Add syntax for deleting task from source code. For example `delete` keyword at the end of the task
 - Add "Will be executed at". Cell example: "17:35 (1h11m3s left)"
@@ -21,6 +20,7 @@
 # IN PROGRESS
 
 # DONE
+- Rename `Environment` -> `Env`
 - Add functions
 - Rename `Any` -> `Value`
 - Move `Loc` out of `Tokenizer.Token`

@@ -2,7 +2,7 @@ const std = @import("std");
 const Expression = @import("Expression.zig").Expression;
 const Value = @import("Value.zig").Value;
 const Statement = @import("Statement.zig").Statement;
-const Environment = @import("Environment.zig");
+const Env = @import("Env.zig");
 const Report = @import("Report.zig");
 const Loc = @import("Loc.zig");
 const IntervalTask = @import("IntervalTask.zig");
@@ -42,16 +42,12 @@ pub fn deinit(self: *Interpreter) void {
     self.allocated_strs.deinit(self.allocator);
 }
 
-pub fn interpret(
-    self: *Interpreter,
-    statements: []const Statement,
-    tasks_storage: ?*std.ArrayList(Task),
-) Error!void {
-    var environment: Environment = .init(self.allocator, null);
-    defer environment.deinit();
+pub fn interpret(self: *Interpreter, statements: []const Statement, tasks_storage: ?*std.ArrayList(Task)) Error!void {
+    var env: Env = .init(self.allocator, null);
+    defer env.deinit();
 
-    environment.define("clock", .{ .func = .{ .params = &.{}, .body = &.{}, .call = struct {
-        fn f(_: *Interpreter, _: *Environment, _: []const Statement) !Value {
+    env.define("clock", .{ .func = .{ .params = &.{}, .body = &.{}, .call = struct {
+        fn f(_: *Interpreter, _: *Env, _: []const Statement) !Value {
             return .{ .number = @floatFromInt(std.time.milliTimestamp()) };
         }
     }.f } }) catch |err| switch (err) {
@@ -60,46 +56,41 @@ pub fn interpret(
     };
 
     for (statements) |statement|
-        self.execute(&environment, statement, tasks_storage) catch |err| switch (err) {
+        self.execute(&env, statement, tasks_storage) catch |err| switch (err) {
             error.RuntimeError => return,
             else => |e| return e,
         };
 }
 
-fn execute(
-    self: *Interpreter,
-    environment: *Environment,
-    statement: Statement,
-    tasks_storage: ?*std.ArrayList(Task),
-) !void {
+fn execute(self: *Interpreter, env: *Env, statement: Statement, tasks_storage: ?*std.ArrayList(Task)) !void {
     switch (statement.kind) {
-        .expression => |e| _ = try self.evaluate(environment, e),
+        .expression => |e| _ = try self.evaluate(env, e),
         .print => |p| {
-            self.stdout.interface.print("{f}", .{try self.evaluate(environment, p)}) catch return error.StdoutWriteFailed;
+            self.stdout.interface.print("{f}", .{try self.evaluate(env, p)}) catch return error.StdoutWriteFailed;
             self.stdout.interface.flush() catch return error.StdoutWriteFailed;
         },
         .variable => |v| {
-            const variable_value: ?Value = if (v.value) |val| try self.evaluate(environment, val) else null;
-            environment.define(v.name, variable_value) catch |err| switch (err) {
+            const variable_value: ?Value = if (v.value) |val| try self.evaluate(env, val) else null;
+            env.define(v.name, variable_value) catch |err| switch (err) {
                 error.NameAlreadyDefined => return self.runtimeErr("variable with name '{s}' is already defined", .{v.name}, statement.loc),
                 else => |e| return e,
             };
         },
         .block => |stmts| {
-            var block_environment: Environment = .init(self.allocator, environment);
-            defer block_environment.deinit();
+            var block_env: Env = .init(self.allocator, env);
+            defer block_env.deinit();
             for (stmts.items) |stmt|
-                try self.execute(&block_environment, stmt, null);
+                try self.execute(&block_env, stmt, null);
         },
         .if_else => |stmt| {
-            if (try self.evaluateCondition(environment, stmt.condition))
-                try self.execute(environment, stmt.true_branch.*, null)
+            if (try self.evaluateCondition(env, stmt.condition))
+                try self.execute(env, stmt.true_branch.*, null)
             else if (stmt.false_branch) |f|
-                try self.execute(environment, f.*, null);
+                try self.execute(env, f.*, null);
         },
         .interval_task => |i| {
             const interval: u64 = if (i.interval) |non_opt_interval|
-                switch (try self.evaluate(environment, non_opt_interval)) {
+                switch (try self.evaluate(env, non_opt_interval)) {
                     .timespan => |t| t,
                     else => |e| return self.expectedErr("'timestamp'", e, non_opt_interval.loc),
                 }
@@ -113,11 +104,11 @@ fn execute(
             };
         },
         .while_loop => |w| {
-            while (try self.evaluateCondition(environment, w.condition))
-                try self.execute(environment, w.body.*, null);
+            while (try self.evaluateCondition(env, w.condition))
+                try self.execute(env, w.body.*, null);
         },
         .terminal => |t| {
-            const command: []const u8 = switch (try self.evaluate(environment, t.command)) {
+            const command: []const u8 = switch (try self.evaluate(env, t.command)) {
                 .string => |s| try std.mem.concat(
                     self.allocator,
                     u8,
@@ -137,17 +128,17 @@ fn execute(
             defer params.deinit();
             for (f.params) |param_loc| {
                 const param_name: []const u8 = self.src[param_loc.start..param_loc.end];
-                if (environment.values.contains(param_name))
+                if (env.values.contains(param_name))
                     return self.runtimeErr("identifier '{s}' is already defined", .{param_name}, param_loc);
                 if (params.fetchPutAssumeCapacity(param_name, {}) != null)
                     return self.runtimeErr("parameter '{s}' is already defined", .{param_name}, param_loc);
             }
 
             const name: []const u8 = self.src[f.name.start..f.name.end];
-            environment.define(name, .{ .func = .{ .params = f.params, .body = f.body, .call = struct {
-                fn func(interpreter: *Interpreter, env: *Environment, body: []const Statement) Value.Func.CallError!Value {
+            env.define(name, .{ .func = .{ .params = f.params, .body = f.body, .call = struct {
+                fn func(interpreter: *Interpreter, fn_env: *Env, body: []const Statement) Value.Func.CallError!Value {
                     for (body) |stmt|
-                        try interpreter.execute(env, stmt, null);
+                        try interpreter.execute(fn_env, stmt, null);
                     return .null;
                 }
             }.func } }) catch |err| switch (err) {
@@ -158,13 +149,13 @@ fn execute(
     }
 }
 
-fn evaluate(self: *Interpreter, environment: *Environment, expression: Expression) !Value {
+fn evaluate(self: *Interpreter, env: *Env, expression: Expression) !Value {
     switch (expression.kind) {
-        .binary => |b| return self.evaluateBinary(environment, b, expression),
-        .grouping => |g| return self.evaluate(environment, g.*),
+        .binary => |b| return self.evaluateBinary(env, b, expression),
+        .grouping => |g| return self.evaluate(env, g.*),
         .literal => |l| return l,
         .unary => |u| {
-            const r: Value = try self.evaluate(environment, u.right.*);
+            const r: Value = try self.evaluate(env, u.right.*);
             return switch (u.operator) {
                 .negation => if (r == .number) .{ .number = -r.number } else self.expectedErr("'number'", r, u.right.loc),
                 .logical_not => if (r == .bool) .{ .bool = !r.bool } else self.expectedErr("'bool'", r, u.right.loc),
@@ -172,15 +163,15 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
         },
         .variable_name => |n| {
             const var_name: []const u8 = self.src[n.start..n.end];
-            const var_opt_val: ?Value = environment.get(var_name) catch |err| switch (err) {
+            const var_opt_val: ?Value = env.get(var_name) catch |err| switch (err) {
                 error.NameNotDefined => return self.runtimeErr("variable with name '{s}' is not defined", .{var_name}, expression.loc),
             };
             return var_opt_val orelse return self.runtimeErr("variable with name '{s}' is defined but has no value", .{var_name}, expression.loc);
         },
         .assignment => |a| {
             const var_name: []const u8 = self.src[a.name.start..a.name.end];
-            const var_new_val: Value = try self.evaluate(environment, a.value.*);
-            environment.assign(var_name, var_new_val) catch |err| switch (err) {
+            const var_new_val: Value = try self.evaluate(env, a.value.*);
+            env.assign(var_name, var_new_val) catch |err| switch (err) {
                 error.NameNotDefined => return self.runtimeErr("variable with name '{s}' is not defined", .{var_name}, a.name),
             };
             return var_new_val;
@@ -188,7 +179,7 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
         .fn_call => |fn_call| {
             const loc: Loc = .init(fn_call.callee.loc.end, fn_call.callee.loc.end + 1);
 
-            var callee: Value.Func = switch (try self.evaluate(environment, fn_call.callee.*)) {
+            var callee: Value.Func = switch (try self.evaluate(env, fn_call.callee.*)) {
                 .func => |f| f,
                 else => return self.runtimeErr("only functions can be called", .{}, loc),
             };
@@ -196,12 +187,12 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
             if (callee.params.len != fn_call.args.len)
                 return self.runtimeErr("expected number of arguments: {}, found {}", .{ callee.params.len, fn_call.args.len }, loc);
 
-            var fn_env: Environment = .init(self.allocator, environment);
+            var fn_env: Env = .init(self.allocator, env);
             defer fn_env.deinit();
 
             for (callee.params, fn_call.args) |param_loc, arg_expr| {
                 const param_name: []const u8 = self.src[param_loc.start..param_loc.end];
-                fn_env.defineIgnoreParentCollision(param_name, try self.evaluate(environment, arg_expr)) catch |err| switch (err) {
+                fn_env.defineIgnoreParentCollision(param_name, try self.evaluate(env, arg_expr)) catch |err| switch (err) {
                     error.NameAlreadyDefined => unreachable,
                     error.OutOfMemory => return error.OutOfMemory,
                 };
@@ -214,11 +205,11 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
 
 fn evaluateBinary(
     self: *Interpreter,
-    environment: *Environment,
+    env: *Env,
     binary: Expression.Kind.Binary,
     expression: Expression,
 ) (Error || error{RuntimeError})!Value {
-    const left = try self.evaluate(environment, binary.left.*);
+    const left = try self.evaluate(env, binary.left.*);
     switch (binary.operator) {
         .not_equal,
         .equal,
@@ -232,7 +223,7 @@ fn evaluateBinary(
         .multiply,
         .concat_strings,
         => {
-            const right = try self.evaluate(environment, binary.right.*);
+            const right = try self.evaluate(env, binary.right.*);
             switch (binary.operator) {
                 .not_equal => return .{ .bool = !(try self.isEqual(left, right, expression.loc)) },
                 .equal => return .{ .bool = try self.isEqual(left, right, expression.loc) },
@@ -266,15 +257,15 @@ fn evaluateBinary(
             const l: bool = if (left == .bool) left.bool else return self.expectedErr("'bool'", left, binary.left.loc);
             if (l == if (logic == .logic_and) false else if (logic == .logic_or) true else unreachable)
                 return .{ .bool = l };
-            const right = try self.evaluate(environment, binary.right.*);
+            const right = try self.evaluate(env, binary.right.*);
             const r: bool = if (right == .bool) right.bool else return self.expectedErr("'bool'", right, binary.right.loc);
             return .{ .bool = r };
         },
     }
 }
 
-fn evaluateCondition(self: *Interpreter, environment: *Environment, condition: Expression) !bool {
-    return switch (try self.evaluate(environment, condition)) {
+fn evaluateCondition(self: *Interpreter, env: *Env, condition: Expression) !bool {
+    return switch (try self.evaluate(env, condition)) {
         .bool => |b| b,
         else => |e| self.expectedErr("'bool' in condition", e, condition.loc),
     };

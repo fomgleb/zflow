@@ -1,6 +1,6 @@
 const std = @import("std");
 const Interpreter = @import("Interpreter.zig");
-const Environment = @import("Environment.zig");
+const Env = @import("Env.zig");
 const Loc = @import("Loc.zig");
 const Statement = @import("Statement.zig").Statement;
 
@@ -15,7 +15,7 @@ pub const Value = union(enum) {
     pub const Func = struct {
         params: []const Loc,
         body: []const Statement,
-        call: *const fn (interpreter: *Interpreter, env: *Environment, body: []const Statement) CallError!Value,
+        call: *const fn (interpreter: *Interpreter, env: *Env, body: []const Statement) CallError!Value,
 
         pub const CallError = Interpreter.Error || error{RuntimeError};
     };
