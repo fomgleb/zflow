@@ -20,6 +20,10 @@ pub fn define(self: *Environment, name: []const u8, value: ?Value) error{ NameAl
     try self.values.putNoClobber(name, value);
 }
 
+pub fn defineIgnoreParentCollision(self: *Environment, name: []const u8, value: ?Value) error{ NameAlreadyDefined, OutOfMemory }!void {
+    try self.values.putNoClobber(name, value);
+}
+
 pub fn assign(self: *Environment, name: []const u8, new_value: Value) error{NameNotDefined}!void {
     var env: *Environment = self;
     const entry = while (true) : (env = env.parent orelse return error.NameNotDefined)

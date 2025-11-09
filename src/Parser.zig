@@ -60,18 +60,18 @@ fn intervalTaskDeclaration(self: *Parser) Error!Statement {
     const task_keyword_start_pos: usize = self.take().loc.start;
     const task_name: []const u8 = blk: switch (self.take().tag) {
         .string_literal => break :blk self.source[self.peekPrev().loc.start..self.peekPrev().loc.end],
-        else => return self.expected("'string'", self.peekPrev().loc),
+        else => return self.expectedFound("'string'", self.peekPrev().loc),
     };
     const interval_opt: ?Expression = blk: switch (self.peek().tag) {
         .keyword_on => {
             self.index += 1; // Skip `on` keyword.
-            if (self.take().tag != .keyword_interval) return self.expected("'interval' keyword", self.peekPrev().loc);
+            if (self.take().tag != .keyword_interval) return self.expectedFound("'interval' keyword", self.peekPrev().loc);
             const interval: Expression = try self.expression();
-            if (self.peek().tag != .open_brace) return self.expected("'{'", self.peek().loc);
+            if (self.peek().tag != .open_brace) return self.expectedFound("'{{'", self.peek().loc);
             break :blk interval;
         },
         .open_brace => break :blk null,
-        else => return self.expected("'{' or 'on'", self.peek().loc),
+        else => return self.expectedFound("'{{' or 'on'", self.peek().loc),
     };
     const blk: Statement = try self.block();
     return .{
@@ -80,10 +80,11 @@ fn intervalTaskDeclaration(self: *Parser) Error!Statement {
     };
 }
 
-/// Returns a statement: variableDeclaration | statement.
+/// Produces statement: variableDeclaration | funcDecl | statement.
 fn declaration(self: *Parser) Error!Statement {
     return try switch (self.tokens[self.index].tag) {
         .keyword_var => self.variableDeclaration(),
+        .keyword_fn => self.funcDecl(),
         else => self.statement(),
     };
 }
@@ -94,7 +95,7 @@ fn variableDeclaration(self: *Parser) Error!Statement {
 
     const variable_name: []const u8 = switch (self.take().tag) {
         .identifier => self.source[self.peekPrev().loc.start..self.peekPrev().loc.end],
-        else => return self.expected("identifier", self.peekPrev().loc),
+        else => return self.expectedFound("identifier", self.peekPrev().loc),
     };
 
     const variable_value: ?Expression = blk: {
@@ -105,7 +106,7 @@ fn variableDeclaration(self: *Parser) Error!Statement {
     };
 
     if (self.take().tag != .semicolon)
-        return self.expected("';' after variable declaration", self.peekPrev().loc);
+        return self.expectedFound("';' after variable declaration", self.peekPrev().loc);
 
     return .{
         .loc = .{ .start = var_keyword_start_pos, .end = self.peekPrev().loc.end },
@@ -114,6 +115,53 @@ fn variableDeclaration(self: *Parser) Error!Statement {
             .value = variable_value,
         } },
     };
+}
+
+/// Produces statement: "func" IDENTIFIER "(" parameters? ")" block.
+fn funcDecl(self: *Parser) Error!Statement {
+    std.debug.assert(self.peek().tag == .keyword_fn);
+    const func_keyword_start_pos: usize = self.take().loc.start;
+    const fn_name: Loc = switch (self.take().tag) {
+        .identifier => self.peekPrev().loc,
+        else => return self.expectedFound("function name", self.peekPrev().loc),
+    };
+    if (self.take().tag != .left_paren) return self.expectedFound("'(' after function name", self.peekPrev().loc);
+    const params: []const Loc = blk: switch (self.peek().tag) {
+        .right_paren => {
+            self.index += 1; // Skip '{'.
+            break :blk &.{};
+        },
+        else => try self.parameters(),
+    };
+    if (self.peek().tag != .open_brace) return self.expected(
+        "'{{' after function prototype",
+        .{},
+        .{ .start = self.peekPrev().loc.end, .end = self.peekPrev().loc.end + 1 },
+    );
+    const body: Statement = try self.block();
+    return .{
+        .loc = .{ .start = func_keyword_start_pos, .end = body.loc.end },
+        .kind = .{ .funcDecl = .{ .name = fn_name, .params = params, .body = body.kind.block.items } },
+    };
+}
+
+/// Produces names: IDENTIFIER ( "," IDENTIFIER )*.
+fn parameters(self: *Parser) Error![]const Loc {
+    var params: std.ArrayList(Loc) = .empty;
+    while (true) {
+        if (params.items.len >= 256) {
+            try self.printParseErr(self.peekPrev().loc, "can't have more than 256 arguments", .{});
+            break;
+        }
+        if (self.peek().tag != .identifier) return self.expectedFound("parameter name", self.peek().loc);
+        try params.append(self.arena_allocator, self.take().loc);
+        switch (self.take().tag) {
+            .comma => continue,
+            .right_paren => break,
+            else => return self.expectedFound("',' or ')'", self.peekPrev().loc),
+        }
+    }
+    return params.items;
 }
 
 /// Produces statement:
@@ -135,7 +183,7 @@ fn printStatement(self: *Parser) Error!Statement {
     const print_keyword_start_pos: usize = self.take().loc.start;
     const print_input: Expression = try self.expression();
     if (self.take().tag != .semicolon)
-        return self.expected("';' after expression", self.peekPrev().loc);
+        return self.expectedFound("';' after expression", self.peekPrev().loc);
     return .{
         .loc = .{ .start = print_keyword_start_pos, .end = self.peekPrev().loc.end },
         .kind = .{ .print = print_input },
@@ -185,7 +233,7 @@ fn whileStatement(self: *Parser) Error!Statement {
 fn forStatement(self: *Parser) Error!Statement {
     const for_keyword_start_pos: usize = self.take().loc.start;
     if (self.take().tag != .left_paren)
-        return self.expected("'('", self.peekPrev().loc);
+        return self.expectedFound("'('", self.peekPrev().loc);
     const initializer: ?Statement = blk: switch (self.peek().tag) {
         .semicolon => {
             self.index += 1;
@@ -205,7 +253,7 @@ fn forStatement(self: *Parser) Error!Statement {
         else => try self.expression(),
     };
     if (self.take().tag != .right_paren)
-        return self.expected("')'", self.peekPrev().loc);
+        return self.expectedFound("')'", self.peekPrev().loc);
     var body: Statement = try self.statement();
 
     if (increment) |inc| {
@@ -243,7 +291,7 @@ fn terminalStatement(self: *Parser) Error!Statement {
     const command_stmt: Statement = try self.expressionStatement();
     const command_expr: Expression = switch (command_stmt.kind) {
         .expression => |e| e,
-        else => return self.expected("expression", command_stmt.loc),
+        else => return self.expectedFound("expression", command_stmt.loc),
     };
     return .{
         .loc = .{ .start = terminal_keyword_start_pos, .end = command_stmt.loc.end },
@@ -260,7 +308,7 @@ fn block(self: *Parser) Error!Statement {
             defer self.index += 1;
             return .{ .loc = self.tokens[self.index].loc, .kind = .{ .block = statements } };
         },
-        .eof => return self.expected("'}' after block", self.peek().loc),
+        .eof => return self.expectedFound("'}}' after block", self.peek().loc),
         else => {
             try statements.append(self.arena_allocator, try self.declaration());
             continue :blk self.tokens[self.index].tag;
@@ -272,7 +320,7 @@ fn block(self: *Parser) Error!Statement {
 fn expressionStatement(self: *Parser) Error!Statement {
     const expr: Expression = try self.expression();
     if (self.take().tag != .semicolon)
-        return self.expected("';' after expression", self.peekPrev().loc);
+        return self.expectedFound("';' after expression", self.peekPrev().loc);
     return .{
         .loc = .{ .start = expr.loc.start, .end = self.peekPrev().loc.end },
         .kind = .{ .expression = expr },
@@ -379,7 +427,7 @@ fn call(self: *Parser) Error!Expression {
 
             expr = .{
                 .loc = .{ .start = expr.loc.start, .end = self.peekPrev().loc.end },
-                .kind = .{ .call = .{ .callee = expr_ptr, .args = args } },
+                .kind = .{ .fn_call = .{ .callee = expr_ptr, .args = args.items } },
             };
 
             continue :blk self.peek().tag;
@@ -393,15 +441,15 @@ fn call(self: *Parser) Error!Expression {
 fn arguments(self: *Parser) Error!std.ArrayList(Expression) {
     var args: std.ArrayList(Expression) = .empty;
     while (true) {
-        if (args.items.len >= 255) {
-            try self.printParseErr(self.peekPrev().loc, "Can't have more than 255 arguments", .{});
+        if (args.items.len >= 256) {
+            try self.printParseErr(self.peekPrev().loc, "can't have more than 256 arguments", .{});
             break;
         }
         try args.append(self.arena_allocator, try self.expression());
         switch (self.take().tag) {
             .comma => continue,
             .right_paren => break,
-            else => return self.expected("',' or ')'", self.peekPrev().loc),
+            else => return self.expectedFound("',' or ')'", self.peekPrev().loc),
         }
     }
     return args;
@@ -430,7 +478,7 @@ fn primary(self: *Parser) Error!Expression {
             const left_paren_start_pos: usize = self.take().loc.start;
             const expr: Expression = try self.expression();
             if (self.take().tag != .right_paren)
-                return self.expected("')' after expression", self.peekPrev().loc);
+                return self.expectedFound("')' after expression", self.peekPrev().loc);
             const expr_ptr: *Expression = try self.arena_allocator.create(Expression);
             expr_ptr.* = expr;
             return .{
@@ -442,7 +490,7 @@ fn primary(self: *Parser) Error!Expression {
             const loc: Loc = self.take().loc;
             return .{ .loc = loc, .kind = .{ .variable_name = loc } };
         },
-        else => return self.expected("expression", self.peek().loc),
+        else => return self.expectedFound("expression", self.peek().loc),
     };
 }
 
@@ -517,9 +565,13 @@ fn peekPrev(self: Parser) Token {
     return self.tokens[self.index - 1];
 }
 
-fn expected(self: *Parser, msg: []const u8, loc: Loc) error{ ParseError, StderrWriteFailed } {
+fn expectedFound(self: *Parser, comptime msg: []const u8, loc: Loc) error{ ParseError, StderrWriteFailed } {
     const found: []const u8 = if (loc.start == self.source.len) "End Of File" else self.source[loc.start..loc.end];
-    return self.parseError(loc, "expected {s}, found '{s}'", .{ msg, found });
+    return self.expected(msg ++ ", found '{s}'", .{found}, loc);
+}
+
+fn expected(self: *Parser, comptime msg: []const u8, args: anytype, loc: Loc) error{ ParseError, StderrWriteFailed } {
+    return self.parseError(loc, "expected " ++ msg, args);
 }
 
 fn parseError(self: *Parser, loc: Loc, comptime fmt: []const u8, args: anytype) error{ ParseError, StderrWriteFailed } {

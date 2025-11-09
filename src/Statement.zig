@@ -29,5 +29,10 @@ pub const Statement = struct {
         terminal: struct {
             command: Expression,
         },
+        funcDecl: struct {
+            name: Loc,
+            params: []const Loc,
+            body: []const Statement,
+        },
     },
 };

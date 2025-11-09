@@ -17,9 +17,9 @@ pub const Expression = struct {
             name: Loc,
             value: *const Expression,
         },
-        call: struct {
+        fn_call: struct {
             callee: *const Expression,
-            args: std.ArrayList(Expression),
+            args: []const Expression,
         },
 
         pub const Binary = struct {

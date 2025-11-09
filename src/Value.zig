@@ -1,5 +1,8 @@
 const std = @import("std");
 const Interpreter = @import("Interpreter.zig");
+const Environment = @import("Environment.zig");
+const Loc = @import("Loc.zig");
+const Statement = @import("Statement.zig").Statement;
 
 pub const Value = union(enum) {
     number: f64,
@@ -10,8 +13,11 @@ pub const Value = union(enum) {
     null,
 
     pub const Func = struct {
-        args_cnt: u8,
-        call: *const fn (interpreter: Interpreter, args: std.ArrayList(Value)) Value,
+        params: []const Loc,
+        body: []const Statement,
+        call: *const fn (interpreter: *Interpreter, env: *Environment, body: []const Statement) CallError!Value,
+
+        pub const CallError = Interpreter.Error || error{RuntimeError};
     };
 
     pub fn format(self: Value, writer: *std.Io.Writer) std.Io.Writer.Error!void {

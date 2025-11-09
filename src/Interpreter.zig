@@ -16,7 +16,7 @@ src: [:0]const u8,
 stdout: std.fs.File.Writer,
 report: *Report,
 
-const InterpretError = error{
+pub const Error = error{
     StdoutWriteFailed,
     StderrWriteFailed,
     OutOfMemory,
@@ -46,12 +46,12 @@ pub fn interpret(
     self: *Interpreter,
     statements: []const Statement,
     tasks_storage: ?*std.ArrayList(Task),
-) InterpretError!void {
+) Error!void {
     var environment: Environment = .init(self.allocator, null);
     defer environment.deinit();
 
-    environment.define("clock", .{ .func = .{ .args_cnt = 0, .call = struct {
-        fn f(_: Interpreter, _: std.ArrayList(Value)) Value {
+    environment.define("clock", .{ .func = .{ .params = &.{}, .body = &.{}, .call = struct {
+        fn f(_: *Interpreter, _: *Environment, _: []const Statement) !Value {
             return .{ .number = @floatFromInt(std.time.milliTimestamp()) };
         }
     }.f } }) catch |err| switch (err) {
@@ -130,6 +130,31 @@ fn execute(
             var process: std.process.Child = .init(&.{ "gnome-terminal", "--", "bash", "-c", command }, self.allocator);
             _ = try process.spawnAndWait();
         },
+        .funcDecl => |f| {
+            // Check collisions between param names and outer scope names.
+            var params: std.StringHashMap(void) = .init(self.allocator);
+            try params.ensureTotalCapacity(@intCast(f.params.len));
+            defer params.deinit();
+            for (f.params) |param_loc| {
+                const param_name: []const u8 = self.src[param_loc.start..param_loc.end];
+                if (environment.values.contains(param_name))
+                    return self.runtimeErr("identifier '{s}' is already defined", .{param_name}, param_loc);
+                if (params.fetchPutAssumeCapacity(param_name, {}) != null)
+                    return self.runtimeErr("parameter '{s}' is already defined", .{param_name}, param_loc);
+            }
+
+            const name: []const u8 = self.src[f.name.start..f.name.end];
+            environment.define(name, .{ .func = .{ .params = f.params, .body = f.body, .call = struct {
+                fn func(interpreter: *Interpreter, env: *Environment, body: []const Statement) Value.Func.CallError!Value {
+                    for (body) |stmt|
+                        try interpreter.execute(env, stmt, null);
+                    return .null;
+                }
+            }.func } }) catch |err| switch (err) {
+                error.NameAlreadyDefined => return self.runtimeErr("identifier '{s}' is already defined", .{name}, f.name),
+                error.OutOfMemory => return error.OutOfMemory,
+            };
+        },
     }
 }
 
@@ -160,22 +185,29 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
             };
             return var_new_val;
         },
-        .call => |c| {
-            const fn_call_loc: Loc = .init(c.callee.loc.end, c.callee.loc.end + 1);
+        .fn_call => |fn_call| {
+            const loc: Loc = .init(fn_call.callee.loc.end, fn_call.callee.loc.end + 1);
 
-            const callee: Value.Func = switch (try self.evaluate(environment, c.callee.*)) {
+            var callee: Value.Func = switch (try self.evaluate(environment, fn_call.callee.*)) {
                 .func => |f| f,
-                else => return self.runtimeErr("only functions can be called", .{}, fn_call_loc),
+                else => return self.runtimeErr("only functions can be called", .{}, loc),
             };
 
-            if (callee.args_cnt != c.args.items.len)
-                return self.runtimeErr("expected {} arguments, found {}", .{ callee.args_cnt, c.args.items.len }, fn_call_loc);
+            if (callee.params.len != fn_call.args.len)
+                return self.runtimeErr("expected number of arguments: {}, found {}", .{ callee.params.len, fn_call.args.len }, loc);
 
-            var args: std.ArrayList(Value) = try .initCapacity(self.allocator, c.args.items.len);
-            for (c.args.items) |arg|
-                args.appendAssumeCapacity(try self.evaluate(environment, arg));
+            var fn_env: Environment = .init(self.allocator, environment);
+            defer fn_env.deinit();
 
-            return callee.call(self.*, args);
+            for (callee.params, fn_call.args) |param_loc, arg_expr| {
+                const param_name: []const u8 = self.src[param_loc.start..param_loc.end];
+                fn_env.defineIgnoreParentCollision(param_name, try self.evaluate(environment, arg_expr)) catch |err| switch (err) {
+                    error.NameAlreadyDefined => unreachable,
+                    error.OutOfMemory => return error.OutOfMemory,
+                };
+            }
+
+            return callee.call(self, &fn_env, callee.body);
         },
     }
 }
@@ -185,7 +217,7 @@ fn evaluateBinary(
     environment: *Environment,
     binary: Expression.Kind.Binary,
     expression: Expression,
-) (InterpretError || error{RuntimeError})!Value {
+) (Error || error{RuntimeError})!Value {
     const left = try self.evaluate(environment, binary.left.*);
     switch (binary.operator) {
         .not_equal,
