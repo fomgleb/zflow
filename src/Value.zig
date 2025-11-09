@@ -1,7 +1,7 @@
 const std = @import("std");
 const Interpreter = @import("Interpreter.zig");
 
-pub const Any = union(enum) {
+pub const Value = union(enum) {
     number: f64,
     string: []const u8,
     bool: bool,
@@ -11,10 +11,10 @@ pub const Any = union(enum) {
 
     pub const Func = struct {
         args_cnt: u8,
-        call: *const fn (interpreter: Interpreter, args: std.ArrayList(Any)) Any,
+        call: *const fn (interpreter: Interpreter, args: std.ArrayList(Value)) Value,
     };
 
-    pub fn format(self: Any, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+    pub fn format(self: Value, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try switch (self) {
             .number => |n| writer.print("{}\n", .{n}),
             .string => |s| writer.print("{s}\n", .{s}),

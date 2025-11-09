@@ -1,6 +1,6 @@
 const std = @import("std");
 const Token = @import("Tokenizer.zig").Token;
-const Any = @import("Any.zig").Any;
+const Value = @import("Value.zig").Value;
 const Loc = @import("Loc.zig");
 
 pub const Expression = struct {
@@ -10,7 +10,7 @@ pub const Expression = struct {
     pub const Kind = union(enum) {
         binary: Binary,
         grouping: *const Expression,
-        literal: Any,
+        literal: Value,
         unary: Unary,
         variable_name: Loc,
         assignment: struct {

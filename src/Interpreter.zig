@@ -1,6 +1,6 @@
 const std = @import("std");
 const Expression = @import("Expression.zig").Expression;
-const Any = @import("Any.zig").Any;
+const Value = @import("Value.zig").Value;
 const Statement = @import("Statement.zig").Statement;
 const Environment = @import("Environment.zig");
 const Report = @import("Report.zig");
@@ -51,7 +51,7 @@ pub fn interpret(
     defer environment.deinit();
 
     environment.define("clock", .{ .func = .{ .args_cnt = 0, .call = struct {
-        fn f(_: Interpreter, _: std.ArrayList(Any)) Any {
+        fn f(_: Interpreter, _: std.ArrayList(Value)) Value {
             return .{ .number = @floatFromInt(std.time.milliTimestamp()) };
         }
     }.f } }) catch |err| switch (err) {
@@ -79,7 +79,7 @@ fn execute(
             self.stdout.interface.flush() catch return error.StdoutWriteFailed;
         },
         .variable => |v| {
-            const variable_value: ?Any = if (v.value) |val| try self.evaluate(environment, val) else null;
+            const variable_value: ?Value = if (v.value) |val| try self.evaluate(environment, val) else null;
             environment.define(v.name, variable_value) catch |err| switch (err) {
                 error.NameAlreadyDefined => return self.runtimeErr("variable with name '{s}' is already defined", .{v.name}, statement.loc),
                 else => |e| return e,
@@ -133,13 +133,13 @@ fn execute(
     }
 }
 
-fn evaluate(self: *Interpreter, environment: *Environment, expression: Expression) !Any {
+fn evaluate(self: *Interpreter, environment: *Environment, expression: Expression) !Value {
     switch (expression.kind) {
         .binary => |b| return self.evaluateBinary(environment, b, expression),
         .grouping => |g| return self.evaluate(environment, g.*),
         .literal => |l| return l,
         .unary => |u| {
-            const r: Any = try self.evaluate(environment, u.right.*);
+            const r: Value = try self.evaluate(environment, u.right.*);
             return switch (u.operator) {
                 .negation => if (r == .number) .{ .number = -r.number } else self.expectedErr("'number'", r, u.right.loc),
                 .logical_not => if (r == .bool) .{ .bool = !r.bool } else self.expectedErr("'bool'", r, u.right.loc),
@@ -147,14 +147,14 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
         },
         .variable_name => |n| {
             const var_name: []const u8 = self.src[n.start..n.end];
-            const var_opt_val: ?Any = environment.get(var_name) catch |err| switch (err) {
+            const var_opt_val: ?Value = environment.get(var_name) catch |err| switch (err) {
                 error.NameNotDefined => return self.runtimeErr("variable with name '{s}' is not defined", .{var_name}, expression.loc),
             };
             return var_opt_val orelse return self.runtimeErr("variable with name '{s}' is defined but has no value", .{var_name}, expression.loc);
         },
         .assignment => |a| {
             const var_name: []const u8 = self.src[a.name.start..a.name.end];
-            const var_new_val: Any = try self.evaluate(environment, a.value.*);
+            const var_new_val: Value = try self.evaluate(environment, a.value.*);
             environment.assign(var_name, var_new_val) catch |err| switch (err) {
                 error.NameNotDefined => return self.runtimeErr("variable with name '{s}' is not defined", .{var_name}, a.name),
             };
@@ -163,7 +163,7 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
         .call => |c| {
             const fn_call_loc: Loc = .init(c.callee.loc.end, c.callee.loc.end + 1);
 
-            const callee: Any.Func = switch (try self.evaluate(environment, c.callee.*)) {
+            const callee: Value.Func = switch (try self.evaluate(environment, c.callee.*)) {
                 .func => |f| f,
                 else => return self.runtimeErr("only functions can be called", .{}, fn_call_loc),
             };
@@ -171,7 +171,7 @@ fn evaluate(self: *Interpreter, environment: *Environment, expression: Expressio
             if (callee.args_cnt != c.args.items.len)
                 return self.runtimeErr("expected {} arguments, found {}", .{ callee.args_cnt, c.args.items.len }, fn_call_loc);
 
-            var args: std.ArrayList(Any) = try .initCapacity(self.allocator, c.args.items.len);
+            var args: std.ArrayList(Value) = try .initCapacity(self.allocator, c.args.items.len);
             for (c.args.items) |arg|
                 args.appendAssumeCapacity(try self.evaluate(environment, arg));
 
@@ -185,7 +185,7 @@ fn evaluateBinary(
     environment: *Environment,
     binary: Expression.Kind.Binary,
     expression: Expression,
-) (InterpretError || error{RuntimeError})!Any {
+) (InterpretError || error{RuntimeError})!Value {
     const left = try self.evaluate(environment, binary.left.*);
     switch (binary.operator) {
         .not_equal,
@@ -254,7 +254,7 @@ fn allocStr(self: *Interpreter, len: usize) ![]u8 {
     return str;
 }
 
-fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ RuntimeError, StderrWriteFailed }!bool {
+fn isEqual(self: *Interpreter, left: Value, right: Value, expr_loc: Loc) error{ RuntimeError, StderrWriteFailed }!bool {
     return switch (left) {
         .number => |l| switch (right) {
             .number => |r| l == r,
@@ -283,7 +283,7 @@ fn isEqual(self: *Interpreter, left: Any, right: Any, expr_loc: Loc) error{ Runt
     };
 }
 
-fn compareNumbers(left: anytype, op: Expression.Kind.Binary.Operator, right: anytype, comptime is_timespan: bool) Any {
+fn compareNumbers(left: anytype, op: Expression.Kind.Binary.Operator, right: anytype, comptime is_timespan: bool) Value {
     return switch (op) {
         .greater => .{ .bool = left > right },
         .greater_or_equal => .{ .bool = left >= right },
@@ -302,10 +302,10 @@ fn runtimeErr(self: *Interpreter, comptime msg: []const u8, fmt: anytype, loc: L
     return error.RuntimeError;
 }
 
-fn expectedErr(self: *Interpreter, exp: []const u8, found: Any, loc: Loc) error{ RuntimeError, StderrWriteFailed } {
+fn expectedErr(self: *Interpreter, exp: []const u8, found: Value, loc: Loc) error{ RuntimeError, StderrWriteFailed } {
     return self.runtimeErr("expected {s}, found '{s}'", .{ exp, @tagName(found) }, loc);
 }
 
-fn incompatibleTypesErr(self: *Interpreter, left: Any, right: Any, loc: Loc) error{ RuntimeError, StderrWriteFailed } {
+fn incompatibleTypesErr(self: *Interpreter, left: Value, right: Value, loc: Loc) error{ RuntimeError, StderrWriteFailed } {
     return self.runtimeErr("incompatible types: '{s}' and '{s}'", .{ @tagName(left), @tagName(right) }, loc);
 }
