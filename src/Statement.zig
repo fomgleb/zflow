@@ -1,6 +1,6 @@
 const std = @import("std");
 const Expression = @import("Expression.zig").Expression;
-const Loc = @import("Tokenizer.zig").Token.Loc;
+const Loc = @import("Loc.zig");
 
 pub const Statement = struct {
     loc: Loc,

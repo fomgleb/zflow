@@ -3,7 +3,6 @@
 - Open tui with some `zflow tui` command where you can see registered tasks and if the event is `interval` you can see how much time is left until the task is called.
 
 # TODO
-- Move `Loc` out of `Tokenizer.Token`
 - Rename `Any` -> `Type`
 - Add type checking
 - Add syntax for deleting task from source code. For example `delete` keyword at the end of the task
@@ -22,6 +21,7 @@
 - Add functions
 
 # DONE
+- Move `Loc` out of `Tokenizer.Token`
 - Allow task without an event
 - Add `terminal` keyword that executes bash string
 - Add `zflow tui <path.zflow>` command that will show a list of all tasks for the file

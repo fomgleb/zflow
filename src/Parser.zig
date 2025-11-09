@@ -3,6 +3,7 @@ const Expression = @import("Expression.zig").Expression;
 const Token = @import("Tokenizer.zig").Token;
 const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
+const Loc = @import("Loc.zig");
 const Parser = @This();
 
 source: [:0]const u8,
@@ -413,16 +414,16 @@ fn primary(self: *Parser) Error!Expression {
         .false, .true => |b| .{ .loc = self.take().loc, .kind = .{ .literal = .{ .bool = b == .true } } },
         .null => .{ .loc = self.take().loc, .kind = .{ .literal = .null } },
         .number_literal => {
-            const loc: Token.Loc = self.take().loc;
+            const loc: Loc = self.take().loc;
             const number: f64 = std.fmt.parseFloat(f64, self.source[loc.start..loc.end]) catch unreachable;
             return .{ .loc = loc, .kind = .{ .literal = .{ .number = number } } };
         },
         .string_literal => {
-            const loc: Token.Loc = self.take().loc;
+            const loc: Loc = self.take().loc;
             return .{ .loc = loc, .kind = .{ .literal = .{ .string = self.source[loc.start + 1 .. loc.end - 1] } } };
         },
         .timespan_literal => {
-            const loc: Token.Loc = self.take().loc;
+            const loc: Loc = self.take().loc;
             return .{ .loc = loc, .kind = .{ .literal = .{ .timespan = parseTimespanLiteral(self.source[loc.start..loc.end]) } } };
         },
         .left_paren => {
@@ -438,7 +439,7 @@ fn primary(self: *Parser) Error!Expression {
             };
         },
         .identifier => {
-            const loc: Token.Loc = self.take().loc;
+            const loc: Loc = self.take().loc;
             return .{ .loc = loc, .kind = .{ .variable_name = loc } };
         },
         else => return self.expected("expression", self.peek().loc),
@@ -516,18 +517,18 @@ fn peekPrev(self: Parser) Token {
     return self.tokens[self.index - 1];
 }
 
-fn expected(self: *Parser, msg: []const u8, loc: Token.Loc) error{ ParseError, StderrWriteFailed } {
+fn expected(self: *Parser, msg: []const u8, loc: Loc) error{ ParseError, StderrWriteFailed } {
     const found: []const u8 = if (loc.start == self.source.len) "End Of File" else self.source[loc.start..loc.end];
     return self.parseError(loc, "expected {s}, found '{s}'", .{ msg, found });
 }
 
-fn parseError(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: anytype) error{ ParseError, StderrWriteFailed } {
+fn parseError(self: *Parser, loc: Loc, comptime fmt: []const u8, args: anytype) error{ ParseError, StderrWriteFailed } {
     try self.printParseErr(loc, fmt, args);
     self.had_error = true;
     return error.ParseError;
 }
 
-fn printParseErr(self: *Parser, loc: Token.Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
+fn printParseErr(self: *Parser, loc: Loc, comptime fmt: []const u8, args: anytype) error{StderrWriteFailed}!void {
     try self.report.err(loc, "parse error: " ++ fmt, args);
 }
 

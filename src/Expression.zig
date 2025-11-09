@@ -1,9 +1,10 @@
 const std = @import("std");
 const Token = @import("Tokenizer.zig").Token;
 const Any = @import("Any.zig").Any;
+const Loc = @import("Loc.zig");
 
 pub const Expression = struct {
-    loc: Token.Loc,
+    loc: Loc,
     kind: Kind,
 
     pub const Kind = union(enum) {
@@ -11,9 +12,9 @@ pub const Expression = struct {
         grouping: *const Expression,
         literal: Any,
         unary: Unary,
-        variable_name: Token.Loc,
+        variable_name: Loc,
         assignment: struct {
-            name: Token.Loc,
+            name: Loc,
             value: *const Expression,
         },
         call: struct {

@@ -1,5 +1,5 @@
 const std = @import("std");
-const Loc = @import("Tokenizer.zig").Token.Loc;
+const Loc = @import("Loc.zig");
 const Report = @This();
 
 src_name: []const u8,

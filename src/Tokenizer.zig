@@ -1,5 +1,6 @@
 const std = @import("std");
 const Report = @import("Report.zig");
+const Loc = @import("Loc.zig");
 const Tokenizer = @This();
 
 source: [:0]const u8,
@@ -93,15 +94,6 @@ pub const Token = struct {
 
         invalid,
         eof,
-    };
-
-    pub const Loc = struct {
-        start: usize,
-        end: usize,
-
-        pub fn init(start: usize, end: usize) Loc {
-            return .{ .start = start, .end = end };
-        }
     };
 };
 
