@@ -4,9 +4,9 @@ const Statement = @import("Statement.zig").Statement;
 const StoppableThread = @import("zig_kit").StoppableThread;
 const Interpreter = @import("Interpreter.zig");
 const Report = @import("Report.zig");
-const IntervalTask = @This();
 
 pub fn run(
+    /// Thread-safe allocator.
     allocator: std.mem.Allocator,
     src: [:0]const u8,
     report: *Report,

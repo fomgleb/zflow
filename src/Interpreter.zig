@@ -122,6 +122,8 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement, tasks_storage: ?
             _ = try process.spawnAndWait();
         },
         .funcDecl => |f| {
+            const fn_name: []const u8 = self.src[f.name.start..f.name.end];
+
             // Check collisions between param names and outer scope names.
             var params: std.StringHashMap(void) = .init(self.allocator);
             try params.ensureTotalCapacity(@intCast(f.params.len));
@@ -129,20 +131,21 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement, tasks_storage: ?
             for (f.params) |param_loc| {
                 const param_name: []const u8 = self.src[param_loc.start..param_loc.end];
                 if (env.values.contains(param_name))
-                    return self.runtimeErr("identifier '{s}' is already defined", .{param_name}, param_loc);
+                    return self.runtimeErr("function parameter shadows declaration of '{s}'", .{param_name}, param_loc);
                 if (params.fetchPutAssumeCapacity(param_name, {}) != null)
-                    return self.runtimeErr("parameter '{s}' is already defined", .{param_name}, param_loc);
+                    return self.runtimeErr("function parameter with name '{s}' already exists", .{param_name}, param_loc);
+                if (std.mem.eql(u8, fn_name, param_name))
+                    return self.runtimeErr("function parameter shadows declaration of '{s}'", .{param_name}, param_loc);
             }
 
-            const name: []const u8 = self.src[f.name.start..f.name.end];
-            env.define(name, .{ .func = .{ .params = f.params, .body = f.body, .call = struct {
+            env.define(fn_name, .{ .func = .{ .params = f.params, .body = f.body, .call = struct {
                 fn func(interpreter: *Interpreter, fn_env: *Env, body: []const Statement) Value.Func.CallError!Value {
                     for (body) |stmt|
                         try interpreter.execute(fn_env, stmt, null);
                     return .null;
                 }
             }.func } }) catch |err| switch (err) {
-                error.NameAlreadyDefined => return self.runtimeErr("identifier '{s}' is already defined", .{name}, f.name),
+                error.NameAlreadyDefined => return self.runtimeErr("identifier '{s}' is already defined", .{fn_name}, f.name),
                 error.OutOfMemory => return error.OutOfMemory,
             };
         },

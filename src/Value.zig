@@ -26,7 +26,7 @@ pub const Value = union(enum) {
             .string => |s| writer.print("{s}\n", .{s}),
             .bool => |b| writer.print("{s}\n", .{if (b) "true" else "false"}),
             .timespan => |t| writer.print("{D}\n", .{t}),
-            .func => writer.print("TODO: Show an error when trying to print strange thing", .{}),
+            .func => writer.print("TODO: Show an error when trying to print strange thing\n", .{}),
             .null => writer.print("null\n", .{}),
         };
     }

@@ -1,4 +1,6 @@
 # IDEAS
+- If I want a task to have parent environement, then I need synchronization for global scope. I need global scope mutex. Global scope mutex or mutexes for each variable in global scope? Interpreter executes everything in global scope and registers tasks. If no other variables are defined during task execution, I just can add mutex for each defined variable. What about functions?
+IntervalTask -> create new Interpreter
 - I want to add `bash` keyword that will execute the following command in "". If after "" is `close` keyword, the new created terminal will be closed
 - Open tui with some `zflow tui` command where you can see registered tasks and if the event is `interval` you can see how much time is left until the task is called.
 
@@ -15,11 +17,12 @@
 - Add syntax for importing standard library, for example: `const std = @import("std");`
 - Add sendNotification builtin function
 - Implement `break` and `continue` for looops
-- Add global scope to tasks
 
 # IN PROGRESS
+- Add global scope to tasks
 
 # DONE
+- Show error when shadowing function name with function's parameter
 - Rename `Environment` -> `Env`
 - Add functions
 - Rename `Any` -> `Value`
