@@ -15,6 +15,12 @@ pub fn init(allocator: std.mem.Allocator, mutex_or_parent: MutexOrParent) Env {
 }
 
 pub fn deinit(self: *Env) void {
+    var values_iter = self.values.valueIterator();
+    while (values_iter.next()) |value| switch (value.* orelse continue) {
+        .task => |t| self.values.allocator.destroy(t),
+        .func => |f| self.values.allocator.destroy(f),
+        else => {},
+    };
     self.values.deinit();
 }
 

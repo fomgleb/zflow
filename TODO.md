@@ -7,7 +7,6 @@
 - Add mutex to enviroment only before staring executing tasks
 - Rename `IntervalTask` -> `interval_task` because it's not a struct anymore
 - Run tasks only after executing every statement in global scope
-- Use pointers for structs in `Value` to minimize memory of an instance of this tagged union
 - Add `return` statement
 - Add syntax for deleting task from source code. For example `delete` keyword at the end of the task
 - Add "Will be executed at". Cell example: "17:35 (1h11m3s left)"
@@ -23,6 +22,7 @@
 # IN PROGRESS
 
 # DONE
+- Use pointers for structs in `Value` to minimize memory of an instance of this tagged union
 - Add global scope to tasks
 - Show error when shadowing function name with function's parameter
 - Rename `Environment` -> `Env`

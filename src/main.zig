@@ -60,11 +60,13 @@ pub fn main() !u8 {
     defer env.deinit();
 
     // Define builtin  functions.
-    env.define("clock", .{ .func = .{ .params = &.{}, .body = &.{}, .call = struct {
+    const clock_fn: *Value.Func = try allocator.create(Value.Func);
+    clock_fn.* = .{ .params = &.{}, .body = &.{}, .call = struct {
         fn f(_: *Interpreter, _: *Env, _: []const Statement) !Value {
             return .{ .number = @floatFromInt(std.time.milliTimestamp()) };
         }
-    }.f } }) catch |err| switch (err) {
+    }.f };
+    env.define("clock", .{ .func = clock_fn }) catch |err| switch (err) {
         error.NameAlreadyDefined => unreachable,
         error.OutOfMemory => return error.OutOfMemory,
     };
@@ -85,7 +87,7 @@ pub fn main() !u8 {
         var env_entries_iter = env.values.iterator();
         while (env_entries_iter.next()) |env_entry|
             if (env_entry.value_ptr.*) |v| switch (v) {
-                .task => |t| res.appendAssumeCapacity(t),
+                .task => |t| res.appendAssumeCapacity(t.*),
                 else => {},
             };
         break :blk res;

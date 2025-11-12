@@ -10,8 +10,8 @@ pub const Value = union(enum) {
     string: []const u8,
     bool: bool,
     timespan: u64,
-    func: Func,
-    task: Task,
+    func: *const Func,
+    task: *const Task,
     null,
 
     pub const Func = struct {

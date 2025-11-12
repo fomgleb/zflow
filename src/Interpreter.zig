@@ -86,10 +86,12 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement) !void {
             else
                 std.time.ns_per_day * 360 * 100;
             const name: []const u8 = self.src[i.name.start + 1 .. i.name.end - 1];
-            env.define(name, .{ .task = .{
+            const task: *Value.Task = try self.allocator.create(Value.Task);
+            task.* = .{
                 .thread = try IntervalTask.run(self.allocator, env, self.src, self.report, i.block, interval),
                 .statements = i.block,
-            } }) catch |err| return switch (err) {
+            };
+            env.define(name, .{ .task = task }) catch |err| return switch (err) {
                 error.NameAlreadyDefined => self.runtimeErr("task with name '{s}' already defined", .{name}, i.name),
                 error.OutOfMemory => |e| e,
             };
@@ -129,13 +131,15 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement) !void {
                     return self.runtimeErr("function parameter shadows declaration of '{s}'", .{param_name}, param_loc);
             }
 
-            env.define(fn_name, .{ .func = .{ .params = f.params, .body = f.body, .call = struct {
+            const function: *Value.Func = try self.allocator.create(Value.Func);
+            function.* = .{ .params = f.params, .body = f.body, .call = struct {
                 fn func(interpreter: *Interpreter, fn_env: *Env, body: []const Statement) Value.Func.CallError!Value {
                     for (body) |stmt|
                         try interpreter.execute(fn_env, stmt);
                     return .null;
                 }
-            }.func } }) catch |err| switch (err) {
+            }.func };
+            env.define(fn_name, .{ .func = function }) catch |err| switch (err) {
                 error.NameAlreadyDefined => return self.runtimeErr("identifier '{s}' is already defined", .{fn_name}, f.name),
                 error.OutOfMemory => return error.OutOfMemory,
             };
@@ -174,7 +178,7 @@ fn evaluate(self: *Interpreter, env: *Env, expression: Expression) !Value {
             const loc: Loc = .init(fn_call.callee.loc.end, fn_call.callee.loc.end + 1);
 
             var callee: Value.Func = switch (try self.evaluate(env, fn_call.callee.*)) {
-                .func => |f| f,
+                .func => |f| f.*,
                 else => return self.runtimeErr("only functions can be called", .{}, loc),
             };
 
