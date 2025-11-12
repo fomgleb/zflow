@@ -4,23 +4,29 @@ const Statement = @import("Statement.zig").Statement;
 const StoppableThread = @import("zig_kit").StoppableThread;
 const Interpreter = @import("Interpreter.zig");
 const Report = @import("Report.zig");
+const Env = @import("Env.zig");
 
 pub fn run(
     /// Thread-safe allocator.
     allocator: std.mem.Allocator,
+    /// Parent environment for task is always global scope.
+    parent_env: *Env,
     src: [:0]const u8,
     report: *Report,
     statements: []const Statement,
     interval: u64,
 ) !*StoppableThread {
+    std.debug.assert(parent_env.mutex_or_parent == .mutex);
+
     const thread: *StoppableThread = try allocator.create(StoppableThread);
     thread.* = .{};
-    try thread.start(worker, .{ allocator, src, report, statements, interval, thread });
+    try thread.start(worker, .{ allocator, parent_env, src, report, statements, interval, thread });
     return thread;
 }
 
 fn worker(
     allocator: std.mem.Allocator,
+    parent_env: *Env,
     src: [:0]const u8,
     report: *Report,
     statements: []const Statement,
@@ -31,7 +37,9 @@ fn worker(
 
     const stdout_buf: []u8 = try allocator.alloc(u8, 256);
     defer allocator.free(stdout_buf);
+
     var interpreter: Interpreter = try .init(allocator, src, stdout_buf, report);
+    defer interpreter.deinit();
 
     var timer: std.time.Timer = try .start();
     var overdue_time: u64 = 0;
@@ -43,7 +51,10 @@ fn worker(
             continue;
         }
 
-        try interpreter.interpret(statements, null);
+        var env: Env = .init(allocator, .{ .parent = parent_env });
+        defer env.deinit();
+
+        try interpreter.interpret(&env, statements);
 
         overdue_time = @intCast(-(@as(i65, interval) - @as(i65, timer.lap()) - overdue_time));
     }

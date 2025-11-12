@@ -6,12 +6,12 @@ const print = @import("print.zig");
 const Interpreter = @import("Interpreter.zig");
 const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
-const Task = @import("Task.zig");
 const Args = @import("Args.zig");
 const vaxis = @import("vaxis");
+const Env = @import("Env.zig");
+const Value = @import("Value.zig").Value;
 
 pub fn main() !u8 {
-
     var da_state: std.heap.DebugAllocator(.{}) = .init;
     defer if (da_state.deinit() == .leak) @panic("Memory leak detected");
     const allocator: std.mem.Allocator = da_state.allocator();
@@ -55,6 +55,24 @@ pub fn main() !u8 {
     const statements: []const Statement = try parser.parseLeaky();
     if (parser.had_error) return 1;
 
+    var env_mutex: std.Thread.Mutex = .{};
+    var env: Env = .init(allocator, .{ .mutex = &env_mutex });
+    defer env.deinit();
+
+    // Define builtin  functions.
+    env.define("clock", .{ .func = .{ .params = &.{}, .body = &.{}, .call = struct {
+        fn f(_: *Interpreter, _: *Env, _: []const Statement) !Value {
+            return .{ .number = @floatFromInt(std.time.milliTimestamp()) };
+        }
+    }.f } }) catch |err| switch (err) {
+        error.NameAlreadyDefined => unreachable,
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+
+    var interpreter: Interpreter = try .init(allocator, file_content, &stdout_buf, &report);
+    try interpreter.interpret(&env, statements);
+    defer interpreter.deinit();
+
     const tasks_count: usize = blk: {
         var count: usize = 0;
         for (tokens) |token| if (token.tag == .keyword_task) {
@@ -62,22 +80,28 @@ pub fn main() !u8 {
         };
         break :blk count;
     };
-    var tasks_storage: std.ArrayList(Task) = try .initCapacity(allocator, tasks_count);
-    defer tasks_storage.deinit(allocator);
-    defer for (tasks_storage.items) |*task| task.thread.stop();
+    var tasks: std.ArrayList(Value.Task) = blk: {
+        var res: std.ArrayList(Value.Task) = try .initCapacity(allocator, tasks_count);
+        var env_entries_iter = env.values.iterator();
+        while (env_entries_iter.next()) |env_entry|
+            if (env_entry.value_ptr.*) |v| switch (v) {
+                .task => |t| res.appendAssumeCapacity(t),
+                else => {},
+            };
+        break :blk res;
+    };
+    defer tasks.deinit(allocator);
+    defer for (tasks.items) |*task| task.thread.stop();
 
-    var interpreter: Interpreter = try .init(allocator, file_content, &stdout_buf, &report);
-    try interpreter.interpret(statements, &tasks_storage);
-    defer interpreter.deinit();
     if (args.tui_mode)
-        try runTui(allocator, file_content, &report, tasks_storage.items);
-    while (tasks_storage.items.len != 0)
+        try runTui(allocator, file_content, &report, &env, tasks.items);
+    while (tasks.items.len != 0)
         std.Thread.sleep(std.time.ns_per_s);
 
     return 0;
 }
 
-fn runTui(allocator: std.mem.Allocator, src: [:0]const u8, report: *Report, tasks: []const Task) !void {
+fn runTui(allocator: std.mem.Allocator, src: [:0]const u8, report: *Report, env: *Env, tasks: []const Value.Task) !void {
     var tty_buf: [1024]u8 = undefined;
     var tty = try vaxis.Tty.init(&tty_buf);
     defer tty.deinit();
@@ -156,7 +180,7 @@ fn runTui(allocator: std.mem.Allocator, src: [:0]const u8, report: *Report, task
                 }
                 if (key.matches(vaxis.Key.enter, .{}) or key.matches('j', .{ .ctrl = true })) {
                     var interpreter: Interpreter = try .init(allocator, src, &stdout_buf, report);
-                    try interpreter.interpret(tasks[table.row].statements, null);
+                    try interpreter.interpret(env, tasks[table.row].statements);
                     defer interpreter.deinit();
                 }
             },

@@ -18,9 +18,9 @@ pub const Statement = struct {
             false_branch: ?*const Statement,
         },
         interval_task: struct {
-            name: []const u8,
+            name: Loc,
             interval: ?Expression,
-            block: std.ArrayList(Statement),
+            block: []const Statement,
         },
         while_loop: struct {
             condition: Expression,

@@ -58,8 +58,8 @@ fn onlyTopLevel(self: *Parser) Error!Statement {
 /// Produces statement: "task" STRING ( "on" "interval" TIMESPAN )? block.
 fn intervalTaskDeclaration(self: *Parser) Error!Statement {
     const task_keyword_start_pos: usize = self.take().loc.start;
-    const task_name: []const u8 = blk: switch (self.take().tag) {
-        .string_literal => break :blk self.source[self.peekPrev().loc.start..self.peekPrev().loc.end],
+    const task_name: Loc = blk: switch (self.take().tag) {
+        .string_literal => break :blk self.peekPrev().loc,
         else => return self.expectedFound("'string'", self.peekPrev().loc),
     };
     const interval_opt: ?Expression = blk: switch (self.peek().tag) {
@@ -76,7 +76,7 @@ fn intervalTaskDeclaration(self: *Parser) Error!Statement {
     const blk: Statement = try self.block();
     return .{
         .loc = .{ .start = task_keyword_start_pos, .end = blk.loc.end },
-        .kind = .{ .interval_task = .{ .name = task_name, .interval = interval_opt, .block = blk.kind.block } },
+        .kind = .{ .interval_task = .{ .name = task_name, .interval = interval_opt, .block = blk.kind.block.items } },
     };
 }
 

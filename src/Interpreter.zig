@@ -7,7 +7,6 @@ const Report = @import("Report.zig");
 const Loc = @import("Loc.zig");
 const IntervalTask = @import("IntervalTask.zig");
 const StoppableThread = @import("zig_kit").StoppableThread;
-const Task = @import("Task.zig");
 const Interpreter = @This();
 
 allocator: std.mem.Allocator,
@@ -42,27 +41,15 @@ pub fn deinit(self: *Interpreter) void {
     self.allocated_strs.deinit(self.allocator);
 }
 
-pub fn interpret(self: *Interpreter, statements: []const Statement, tasks_storage: ?*std.ArrayList(Task)) Error!void {
-    var env: Env = .init(self.allocator, null);
-    defer env.deinit();
-
-    env.define("clock", .{ .func = .{ .params = &.{}, .body = &.{}, .call = struct {
-        fn f(_: *Interpreter, _: *Env, _: []const Statement) !Value {
-            return .{ .number = @floatFromInt(std.time.milliTimestamp()) };
-        }
-    }.f } }) catch |err| switch (err) {
-        error.NameAlreadyDefined => unreachable,
-        else => |e| return e,
-    };
-
-    for (statements) |statement|
-        self.execute(&env, statement, tasks_storage) catch |err| switch (err) {
+pub fn interpret(self: *Interpreter, env: *Env, stmts: []const Statement) Error!void {
+    for (stmts) |stmt|
+        self.execute(env, stmt) catch |err| switch (err) {
             error.RuntimeError => return,
             else => |e| return e,
         };
 }
 
-fn execute(self: *Interpreter, env: *Env, statement: Statement, tasks_storage: ?*std.ArrayList(Task)) !void {
+fn execute(self: *Interpreter, env: *Env, statement: Statement) !void {
     switch (statement.kind) {
         .expression => |e| _ = try self.evaluate(env, e),
         .print => |p| {
@@ -77,18 +64,20 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement, tasks_storage: ?
             };
         },
         .block => |stmts| {
-            var block_env: Env = .init(self.allocator, env);
+            var block_env: Env = .init(self.allocator, .{ .parent = env });
             defer block_env.deinit();
             for (stmts.items) |stmt|
-                try self.execute(&block_env, stmt, null);
+                try self.execute(&block_env, stmt);
         },
         .if_else => |stmt| {
             if (try self.evaluateCondition(env, stmt.condition))
-                try self.execute(env, stmt.true_branch.*, null)
+                try self.execute(env, stmt.true_branch.*)
             else if (stmt.false_branch) |f|
-                try self.execute(env, f.*, null);
+                try self.execute(env, f.*);
         },
         .interval_task => |i| {
+            std.debug.assert(env.mutex_or_parent == .mutex);
+
             const interval: u64 = if (i.interval) |non_opt_interval|
                 switch (try self.evaluate(env, non_opt_interval)) {
                     .timespan => |t| t,
@@ -96,16 +85,18 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement, tasks_storage: ?
                 }
             else
                 std.time.ns_per_day * 360 * 100;
-            const interval_task_ptr: *Task = tasks_storage.?.addOneAssumeCapacity();
-            interval_task_ptr.* = .{
-                .name = i.name[1 .. i.name.len - 1],
-                .thread = try IntervalTask.run(self.allocator, self.src, self.report, i.block.items, interval),
-                .statements = i.block.items,
+            const name: []const u8 = self.src[i.name.start + 1 .. i.name.end - 1];
+            env.define(name, .{ .task = .{
+                .thread = try IntervalTask.run(self.allocator, env, self.src, self.report, i.block, interval),
+                .statements = i.block,
+            } }) catch |err| return switch (err) {
+                error.NameAlreadyDefined => self.runtimeErr("task with name '{s}' already defined", .{name}, i.name),
+                error.OutOfMemory => |e| e,
             };
         },
         .while_loop => |w| {
             while (try self.evaluateCondition(env, w.condition))
-                try self.execute(env, w.body.*, null);
+                try self.execute(env, w.body.*);
         },
         .terminal => |t| {
             const command: []const u8 = switch (try self.evaluate(env, t.command)) {
@@ -141,7 +132,7 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement, tasks_storage: ?
             env.define(fn_name, .{ .func = .{ .params = f.params, .body = f.body, .call = struct {
                 fn func(interpreter: *Interpreter, fn_env: *Env, body: []const Statement) Value.Func.CallError!Value {
                     for (body) |stmt|
-                        try interpreter.execute(fn_env, stmt, null);
+                        try interpreter.execute(fn_env, stmt);
                     return .null;
                 }
             }.func } }) catch |err| switch (err) {
@@ -190,7 +181,7 @@ fn evaluate(self: *Interpreter, env: *Env, expression: Expression) !Value {
             if (callee.params.len != fn_call.args.len)
                 return self.runtimeErr("expected number of arguments: {}, found {}", .{ callee.params.len, fn_call.args.len }, loc);
 
-            var fn_env: Env = .init(self.allocator, env);
+            var fn_env: Env = .init(self.allocator, .{ .parent = env });
             defer fn_env.deinit();
 
             for (callee.params, fn_call.args) |param_loc, arg_expr| {
@@ -302,6 +293,7 @@ fn isEqual(self: *Interpreter, left: Value, right: Value, expr_loc: Loc) error{ 
             .func => |r| f.call == r.call,
             else => self.incompatibleTypesErr(left, right, expr_loc),
         },
+        .task => unreachable,
         .null => switch (right) {
             .null => true,
             else => self.incompatibleTypesErr(left, right, expr_loc),

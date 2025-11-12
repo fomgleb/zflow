@@ -1,12 +1,14 @@
-# IDEAS
-- If I want a task to have parent environement, then I need synchronization for global scope. I need global scope mutex. Global scope mutex or mutexes for each variable in global scope? Interpreter executes everything in global scope and registers tasks. If no other variables are defined during task execution, I just can add mutex for each defined variable. What about functions?
-IntervalTask -> create new Interpreter
-- I want to add `bash` keyword that will execute the following command in "". If after "" is `close` keyword, the new created terminal will be closed
-- Open tui with some `zflow tui` command where you can see registered tasks and if the event is `interval` you can see how much time is left until the task is called.
+# NOTES
+- Add type checking if dynamic types don't feel good
+- If I want a task to have parent environement, then I need synchronization for global scope. I need global scope mutex. Global scope mutex or mutexes for each variable in global scope? Interpreter executes everything in global scope and registers tasks. If no other variables are defined during task execution, I just can add mutex for each defined variable. What about functions? Functions can change variables in outer scope. To make all of this thread-safe, variables in outer scope must use mutexes or atomics. The only option I see right now is 2 Env instances in Interpreter, one for global scope and one for local scope. Hm, I came up with another idea, what if I store global data in global variable in Env?
 
 # TODO
+- Print "Press q to exit" and do the thing if pressed
+- Add mutex to enviroment only before staring executing tasks
+- Rename `IntervalTask` -> `interval_task` because it's not a struct anymore
+- Run tasks only after executing every statement in global scope
+- Use pointers for structs in `Value` to minimize memory of an instance of this tagged union
 - Add `return` statement
-- Add type checking
 - Add syntax for deleting task from source code. For example `delete` keyword at the end of the task
 - Add "Will be executed at". Cell example: "17:35 (1h11m3s left)"
 - Move `time` task to standard library, like this: `std.event.time(timestep)`
@@ -19,9 +21,9 @@ IntervalTask -> create new Interpreter
 - Implement `break` and `continue` for looops
 
 # IN PROGRESS
-- Add global scope to tasks
 
 # DONE
+- Add global scope to tasks
 - Show error when shadowing function name with function's parameter
 - Rename `Environment` -> `Env`
 - Add functions
@@ -40,3 +42,7 @@ IntervalTask -> create new Interpreter
 - Read the whole file into memory instead of chunks
 - Tokenize simple `.zflow` file
 - Read a file path from cmd argument and print it to stdout
+
+# ARCHIVED NOTES
+- I want to add `bash` keyword that will execute the following command in "". If after "" is `close` keyword, the new created terminal will be closed
+- Open tui with some `zflow tui` command where you can see registered tasks and if the event is `interval` you can see how much time is left until the task is called.
