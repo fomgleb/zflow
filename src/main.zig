@@ -1,8 +1,6 @@
 const std = @import("std");
-const log = std.log;
 const Tokeziner = @import("Tokenizer.zig");
 const Parser = @import("Parser.zig");
-const print = @import("print.zig");
 const Interpreter = @import("Interpreter.zig");
 const Statement = @import("Statement.zig").Statement;
 const Report = @import("Report.zig");
@@ -10,6 +8,8 @@ const Args = @import("Args.zig");
 const vaxis = @import("vaxis");
 const Env = @import("Env.zig");
 const Value = @import("Value.zig").Value;
+const StoppableThread = @import("zig_kit").StoppableThread;
+const IntervalTask = @import("IntervalTask.zig");
 
 pub fn main() !u8 {
     var da_state: std.heap.DebugAllocator(.{}) = .init;
@@ -83,23 +83,35 @@ pub fn main() !u8 {
         break :blk count;
     };
     var tasks: std.ArrayList(Value.Task) = blk: {
-        var res: std.ArrayList(Value.Task) = try .initCapacity(allocator, tasks_count);
+        var result: std.ArrayList(Value.Task) = try .initCapacity(allocator, tasks_count);
         var env_entries_iter = env.values.iterator();
         while (env_entries_iter.next()) |env_entry|
             if (env_entry.value_ptr.*) |v| switch (v) {
-                .task => |t| res.appendAssumeCapacity(t.*),
+                .task => |t| result.appendAssumeCapacity(t.*),
                 else => {},
             };
-        break :blk res;
+        break :blk result;
     };
     defer tasks.deinit(allocator);
-    defer for (tasks.items) |*task| task.thread.stop();
+    // TODO: Gross hack here. Cast to *IntervalTask.
+    defer for (tasks.items) |task| allocator.destroy(@as(*IntervalTask, @ptrCast(@alignCast(task.ctx))));
 
     if (args.tui_mode)
         try runTui(allocator, file_content, &report, &env, tasks.items);
 
     try stdout.print("Enter 'q' to quit\n", .{});
     try stdout.flush();
+
+    // Run task threads.
+    var task_threads: std.ArrayList(StoppableThread) = try .initCapacity(allocator, tasks_count);
+    defer task_threads.deinit(allocator);
+    defer for (task_threads.items) |*task_thread| task_thread.stop();
+    for (tasks.items) |task| {
+        task_threads.appendAssumeCapacity(.{});
+        const thread: *StoppableThread = &task_threads.items[task_threads.items.len - 1];
+        try thread.start(Value.Task.worker, .{ task, allocator, thread, &env, file_content, &report });
+    }
+
     var stdin_buf: [24]u8 = undefined;
     var stdin: std.fs.File.Reader = std.fs.File.stdin().reader(&stdin_buf);
     var read_byte: [1]u8 = undefined;

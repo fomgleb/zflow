@@ -4,6 +4,7 @@ const Env = @import("Env.zig");
 const Loc = @import("Loc.zig");
 const Statement = @import("Statement.zig").Statement;
 const StoppableThread = @import("zig_kit").StoppableThread;
+const Report = @import("Report.zig");
 
 pub const Value = union(enum) {
     number: f64,
@@ -23,8 +24,56 @@ pub const Value = union(enum) {
     };
 
     pub const Task = struct {
-        thread: *StoppableThread,
+        ctx: *anyopaque,
         statements: []const Statement,
+        workerFn: *const fn (
+            self: *anyopaque,
+            allocator: std.mem.Allocator,
+            thread: *StoppableThread,
+            parent_env: *Env,
+            src: [:0]const u8,
+            report: *Report,
+            stmts: []const Statement,
+        ) anyerror!void,
+
+        pub fn init(ctx: anytype, statements: []const Statement) Task {
+            return .{
+                .ctx = ctx,
+                .statements = statements,
+                .workerFn = struct {
+                    pub fn worker(
+                        self: *anyopaque,
+                        allocator: std.mem.Allocator,
+                        thread: *StoppableThread,
+                        parent_env: *Env,
+                        src: [:0]const u8,
+                        report: *Report,
+                        stmts: []const Statement,
+                    ) anyerror!void {
+                        return @typeInfo(@TypeOf(ctx)).pointer.child.worker(
+                            @ptrCast(@alignCast(self)),
+                            allocator,
+                            thread,
+                            parent_env,
+                            src,
+                            report,
+                            stmts,
+                        );
+                    }
+                }.worker,
+            };
+        }
+
+        pub fn worker(
+            self: Task,
+            allocator: std.mem.Allocator,
+            thread: *StoppableThread,
+            parent_env: *Env,
+            src: [:0]const u8,
+            report: *Report,
+        ) !void {
+            return self.workerFn(self.ctx, allocator, thread, parent_env, src, report, self.statements);
+        }
     };
 
     pub fn format(self: Value, writer: *std.Io.Writer) std.Io.Writer.Error!void {

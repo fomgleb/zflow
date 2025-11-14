@@ -86,11 +86,13 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement) !void {
             else
                 std.time.ns_per_day * 360 * 100;
             const name: []const u8 = self.src[i.name.start + 1 .. i.name.end - 1];
+            const interval_task: *IntervalTask = try self.allocator.create(IntervalTask);
+            errdefer self.allocator.destroy(interval_task);
+            interval_task.* = .{ .interval = interval };
+
             const task: *Value.Task = try self.allocator.create(Value.Task);
-            task.* = .{
-                .thread = try IntervalTask.run(self.allocator, env, self.src, self.report, i.block, interval),
-                .statements = i.block,
-            };
+            errdefer self.allocator.destroy(task);
+            task.* = interval_task.task(i.block);
             env.define(name, .{ .task = task }) catch |err| return switch (err) {
                 error.NameAlreadyDefined => self.runtimeErr("task with name '{s}' already defined", .{name}, i.name),
                 error.OutOfMemory => |e| e,
