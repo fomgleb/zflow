@@ -3,7 +3,6 @@
 - If I want a task to have parent environement, then I need synchronization for global scope. I need global scope mutex. Global scope mutex or mutexes for each variable in global scope? Interpreter executes everything in global scope and registers tasks. If no other variables are defined during task execution, I just can add mutex for each defined variable. What about functions? Functions can change variables in outer scope. To make all of this thread-safe, variables in outer scope must use mutexes or atomics. The only option I see right now is 2 Env instances in Interpreter, one for global scope and one for local scope. Hm, I came up with another idea, what if I store global data in global variable in Env?
 
 # TODO
-- Print "Press q to exit" and do the thing if pressed
 - Add mutex to enviroment only before staring executing tasks
 - Rename `IntervalTask` -> `interval_task` because it's not a struct anymore
 - Run tasks only after executing every statement in global scope
@@ -22,6 +21,7 @@
 # IN PROGRESS
 
 # DONE
+- Print "Press q to quit" and do the thing if pressed
 - Use pointers for structs in `Value` to minimize memory of an instance of this tagged union
 - Add global scope to tasks
 - Show error when shadowing function name with function's parameter

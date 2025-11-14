@@ -97,8 +97,17 @@ pub fn main() !u8 {
 
     if (args.tui_mode)
         try runTui(allocator, file_content, &report, &env, tasks.items);
-    while (tasks.items.len != 0)
-        std.Thread.sleep(std.time.ns_per_s);
+
+    try stdout.print("Enter 'q' to quit\n", .{});
+    try stdout.flush();
+    var stdin_buf: [24]u8 = undefined;
+    var stdin: std.fs.File.Reader = std.fs.File.stdin().reader(&stdin_buf);
+    var read_byte: [1]u8 = undefined;
+    while (true) {
+        _ = try stdin.interface.readSliceShort(&read_byte);
+        if (read_byte[0] == 'q')
+            break;
+    }
 
     return 0;
 }
