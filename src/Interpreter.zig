@@ -73,7 +73,7 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement) !void {
         .block => |stmts| {
             var block_env: Env = .init(self.allocator, .{ .parent = env });
             defer block_env.deinit();
-            for (stmts.items) |stmt|
+            for (stmts) |stmt|
                 try self.execute(&block_env, stmt);
         },
         .if_else => |stmt| {

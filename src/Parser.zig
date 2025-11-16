@@ -78,7 +78,7 @@ fn intervalTaskDecl(self: *Parser) Error!Statement {
     const blk: Statement = try self.block();
     return .{
         .loc = .{ .start = task_keyword_start_pos, .end = blk.loc.end },
-        .kind = .{ .interval_task = .{ .name = task_name, .interval = interval_opt, .block = blk.kind.block.items } },
+        .kind = .{ .interval_task = .{ .name = task_name, .interval = interval_opt, .block = blk.kind.block } },
     };
 }
 
@@ -142,7 +142,7 @@ fn funcDecl(self: *Parser) Error!Statement {
     const body: Statement = try self.block();
     return .{
         .loc = .{ .start = func_keyword_start_pos, .end = body.loc.end },
-        .kind = .{ .funcDecl = .{ .name = fn_name, .params = params, .body = body.kind.block.items } },
+        .kind = .{ .funcDecl = .{ .name = fn_name, .params = params, .body = body.kind.block } },
     };
 }
 
@@ -262,7 +262,7 @@ fn forStatement(self: *Parser) Error!Statement {
         var body_and_increment: std.ArrayList(Statement) = try .initCapacity(self.arena_allocator, 2);
         body_and_increment.appendAssumeCapacity(body);
         body_and_increment.appendAssumeCapacity(.{ .loc = inc.loc, .kind = .{ .expression = inc } });
-        body.kind = .{ .block = body_and_increment };
+        body.kind = .{ .block = body_and_increment.items };
     }
 
     if (condition == null)
@@ -278,7 +278,7 @@ fn forStatement(self: *Parser) Error!Statement {
         var initializer_and_body: std.ArrayList(Statement) = try .initCapacity(self.arena_allocator, 2);
         initializer_and_body.appendAssumeCapacity(ini);
         initializer_and_body.appendAssumeCapacity(body);
-        body.kind = .{ .block = initializer_and_body };
+        body.kind = .{ .block = initializer_and_body.items };
     }
 
     return .{
@@ -325,7 +325,7 @@ fn block(self: *Parser) Error!Statement {
     blk: switch (self.tokens[self.index].tag) {
         .close_brace => {
             defer self.index += 1;
-            return .{ .loc = self.tokens[self.index].loc, .kind = .{ .block = statements } };
+            return .{ .loc = self.tokens[self.index].loc, .kind = .{ .block = statements.items } };
         },
         .eof => return self.expectedFound("'}}' after block", self.peek().loc),
         else => {
