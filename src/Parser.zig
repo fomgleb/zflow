@@ -29,7 +29,7 @@ pub fn init(arena_allocator: std.mem.Allocator, source: [:0]const u8, tokens: []
 pub fn parseLeaky(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const Statement {
     var statements: std.ArrayList(Statement) = .empty;
     while (self.index != self.tokens.len and self.tokens[self.index].tag != .eof) {
-        const stmt: Statement = self.onlyTopLevel() catch |err| switch (err) {
+        const stmt: Statement = self.topLevelDecl() catch |err| switch (err) {
             error.ParseError => {
                 self.index += 1;
                 while (self.index < self.tokens.len) : (self.index += 1)
@@ -47,16 +47,18 @@ pub fn parseLeaky(self: *Parser) error{ StderrWriteFailed, OutOfMemory }![]const
     return statements.items;
 }
 
-fn onlyTopLevel(self: *Parser) Error!Statement {
+/// Produces statement: intervalTaskDecl| funcDecl | declaration.
+fn topLevelDecl(self: *Parser) Error!Statement {
     return try switch (self.tokens[self.index].tag) {
-        .keyword_task => self.intervalTaskDeclaration(),
+        .keyword_task => self.intervalTaskDecl(),
+        .keyword_fn => self.funcDecl(),
         else => self.declaration(),
     };
 }
 
 // TODO: interval event should be a part of standard library.
 /// Produces statement: "task" STRING ( "on" "interval" TIMESPAN )? block.
-fn intervalTaskDeclaration(self: *Parser) Error!Statement {
+fn intervalTaskDecl(self: *Parser) Error!Statement {
     const task_keyword_start_pos: usize = self.take().loc.start;
     const task_name: Loc = blk: switch (self.take().tag) {
         .string_literal => break :blk self.peekPrev().loc,
@@ -80,11 +82,10 @@ fn intervalTaskDeclaration(self: *Parser) Error!Statement {
     };
 }
 
-/// Produces statement: variableDeclaration | funcDecl | statement.
+/// Produces statement: variableDeclaration| statement.
 fn declaration(self: *Parser) Error!Statement {
     return try switch (self.tokens[self.index].tag) {
         .keyword_var => self.variableDeclaration(),
-        .keyword_fn => self.funcDecl(),
         else => self.statement(),
     };
 }
