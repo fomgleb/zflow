@@ -34,5 +34,9 @@ pub const Statement = struct {
             params: []const Loc,
             body: []const Statement,
         },
+        @"return": struct {
+            keyword_loc: Loc,
+            value: ?Expression,
+        },
     },
 };

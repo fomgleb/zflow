@@ -91,7 +91,7 @@ pub fn get(self: Env, name: []const u8) error{NameNotDefined}!?Value {
             .parent => {},
         }
         if (env.values.get(name)) |v| return v;
-        switch (self.mutex_or_parent) {
+        switch (env.mutex_or_parent) {
             .mutex => return error.NameNotDefined,
             .parent => |p| env = p,
         }

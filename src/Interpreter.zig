@@ -14,6 +14,12 @@ allocated_strs: std.ArrayList([]const u8) = .empty,
 src: [:0]const u8,
 stdout: std.fs.File.Writer,
 report: *Report,
+fn_return: ?FnReturn = null,
+
+const FnReturn = struct {
+    value: Value,
+    loc: Loc,
+};
 
 pub const Error = error{
     StdoutWriteFailed,
@@ -45,6 +51,7 @@ pub fn interpret(self: *Interpreter, env: *Env, stmts: []const Statement) Error!
     for (stmts) |stmt|
         self.execute(env, stmt) catch |err| switch (err) {
             error.RuntimeError => return,
+            error.Return => self.runtimeErr("'return' must be in a function body", .{}, self.fn_return.?.loc) catch return,
             else => |e| return e,
         };
 }
@@ -136,8 +143,12 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement) !void {
             const function: *Value.Func = try self.allocator.create(Value.Func);
             function.* = .{ .params = f.params, .body = f.body, .call = struct {
                 fn func(interpreter: *Interpreter, fn_env: *Env, body: []const Statement) Value.Func.CallError!Value {
-                    for (body) |stmt|
-                        try interpreter.execute(fn_env, stmt);
+                    for (body) |stmt| {
+                        interpreter.execute(fn_env, stmt) catch |err| switch (err) {
+                            error.Return => return interpreter.fn_return.?.value,
+                            else => |e| return e,
+                        };
+                    }
                     return .null;
                 }
             }.func };
@@ -145,6 +156,13 @@ fn execute(self: *Interpreter, env: *Env, statement: Statement) !void {
                 error.NameAlreadyDefined => return self.runtimeErr("identifier '{s}' is already defined", .{fn_name}, f.name),
                 error.OutOfMemory => return error.OutOfMemory,
             };
+        },
+        .@"return" => |r_opt| {
+            self.fn_return = .{
+                .value = if (r_opt.value) |r| try self.evaluate(env, r) else .null,
+                .loc = r_opt.keyword_loc,
+            };
+            return error.Return;
         },
     }
 }

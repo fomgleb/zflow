@@ -165,7 +165,7 @@ fn parameters(self: *Parser) Error![]const Loc {
 }
 
 /// Produces statement:
-/// printStatement | ifStatement | whileStatement | forStatement | terminalStatement | block | expressionStatement.
+/// printStatement | ifStatement | whileStatement | forStatement | terminalStatement | returnStmt | block | expressionStatement.
 fn statement(self: *Parser) Error!Statement {
     switch (self.peek().tag) {
         .keyword_print => return try self.printStatement(),
@@ -173,6 +173,7 @@ fn statement(self: *Parser) Error!Statement {
         .keyword_while => return try self.whileStatement(),
         .keyword_for => return try self.forStatement(),
         .keyword_terminal => return try self.terminalStatement(),
+        .keyword_return => return try self.returnStmt(),
         .open_brace => return try self.block(),
         else => return self.expressionStatement(),
     }
@@ -296,6 +297,23 @@ fn terminalStatement(self: *Parser) Error!Statement {
     return .{
         .loc = .{ .start = terminal_keyword_start_pos, .end = command_stmt.loc.end },
         .kind = .{ .terminal = .{ .command = command_expr } },
+    };
+}
+
+/// Produces statement: "return" expression? ";".
+fn returnStmt(self: *Parser) Error!Statement {
+    const return_keyword_loc: Loc = self.take().loc;
+    const expr: ?Expression = if (self.peek().tag != .semicolon) try self.expression() else null;
+    const semicolon_pos: usize = switch (self.take().tag) {
+        .semicolon => self.peekPrev().loc.start,
+        else => return self.expectedFound("';'", self.peekPrev().loc),
+    };
+    return .{
+        .loc = .{ .start = return_keyword_loc.start, .end = semicolon_pos },
+        .kind = .{ .@"return" = .{
+            .keyword_loc = return_keyword_loc,
+            .value = expr,
+        } },
     };
 }
 

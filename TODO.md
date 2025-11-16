@@ -4,8 +4,6 @@
 
 # TODO
 - Add mutex to enviroment only before staring executing tasks
-- Rename `IntervalTask` -> `interval_task` because it's not a struct anymore
-- Add `return` statement
 - Add syntax for deleting task from source code. For example `delete` keyword at the end of the task
 - Add "Will be executed at". Cell example: "17:35 (1h11m3s left)"
 - Move `time` task to standard library, like this: `std.event.time(timestep)`
@@ -20,6 +18,7 @@
 # IN PROGRESS
 
 # DONE
+- Add `return` statement
 - Run tasks only after executing every statement in global scope
 - Print "Press q to quit" and do the thing if pressed
 - Use pointers for structs in `Value` to minimize memory of an instance of this tagged union

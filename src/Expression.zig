@@ -1,4 +1,3 @@
-const std = @import("std");
 const Token = @import("Tokenizer.zig").Token;
 const Value = @import("Value.zig").Value;
 const Loc = @import("Loc.zig");
